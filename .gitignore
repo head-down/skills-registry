@@ -1,0 +1,9 @@
+/local/*
+!/local/.gitkeep
+
+# 同步器
+node_modules/
+dist/
+
+# 本地状态
+.skills/
