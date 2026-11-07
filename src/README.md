@@ -18,7 +18,11 @@ src/
 │   ├── json.ts            stringifyJson / readJsonFile / writeJsonFile
 │   ├── git.ts             runGit / isGitRepository / isWorkingTreeClean /
 │   │                      shortHeadSha / requireCleanRegistry
-│   └── home.ts            homeDir：HOME → USERPROFILE → os.homedir
+│   ├── home.ts            homeDir：HOME → USERPROFILE → os.homedir
+│   ├── registry.ts        中心仓五类来源扫描与按 name 建索引
+│   ├── local-files.ts     state.json / aliases.json / lock.json / .skills.json 读取
+│   ├── status.ts          只读盘点与 status.json 契约
+│   └── override.ts        覆盖层记录读取与锚点渲染（见「T03 约定」）
 └── generated/build-info.ts 由 scripts/build.mjs 在构建时写入，gitignore
 ```
 
@@ -128,3 +132,26 @@ requireCleanRegistry(registryRoot);
 - `summary.orphans` 是 `orphans[]` 的条目总数（含 orphan / shadowed / zombie 三种 kind），看板直接显示。
 - 上游字段：`version` / `pinned` / `held_ref` 以 `lock.json` 为权威，`skill.json.pinned` 只在 lock 缺失时兜底。
 - 告警三档：人类摘要走 stdout，告警走 stderr；`--json` 时 stdout 只有 JSON，告警仍在 stderr。
+
+## T03 约定（覆盖层渲染）
+
+记录固定 `overrides/<name>/override.json`，形如
+`{ for, reason, only_on, edits: [{ file, find, replace }] }`；只对 `public` / `vendor` 生效，
+`fork` / `project` 上出现记录是配置错误（status 退出 1）。同一 name 上覆盖层与 fork 同时存在同理硬错，不猜优先级。
+
+渲染语义：逐条 edit 对目标文件做**字面串替换**，每条必须恰好命中一次；多条 edit 按数组顺序累加（可跨文件）。
+任一 edit 未命中或命中多次 → 整体失配，不产出任何渲染内容。读文件时 CRLF 归一为 LF，键是技能目录相对路径（`/` 分隔）。
+
+T04（投射）直接调用 `src/lib/override.ts`，不要自己再实现一遍：
+
+```ts
+readOverrides(registryRoot: string | null): Map<string, OverrideRecord>
+overrideAppliesOn(record: OverrideRecord, target: string): boolean   // only_on 为空 = 全站点
+renderOverride(skill: { name: string; dir: string }, record: OverrideRecord): OverrideRenderResult
+// ok: true  → { files, changed_files, source_sha256, rendered_sha256 }（逐文件内容 + 双哈希）
+// ok: false → { diagnostics }（无内容：不投射、不删除、保留上一个已部署版本）
+```
+
+status 侧的判定：失配 → `override-stale`（留在 `skills[]`，人类输出给文件名 + 行号 + 近似锚点上下文，
+stderr 加一条 `override-stale` 告警）；套用成功且部署内容等于 `rendered_sha256` → `overridden`；
+套用成功但部署内容不同 → 沿用 T02 的 drifted/clean 口径。`only_on` 不含当前 target 时按「无覆盖层」处理，不判 stale。

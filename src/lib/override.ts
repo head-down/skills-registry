@@ -1,0 +1,291 @@
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { CliError } from "./errors.js";
+import { hashBuffer } from "./hash.js";
+import { readJsonFile } from "./json.js";
+import { isDirectory } from "./sites.js";
+
+/**
+ * 覆盖层：声明式锚点串替换。
+ *
+ * 记录固定在 overrides/<name>/override.json，只对 public / vendor 生效。
+ * 每条 edit 的 find 必须在目标文件里字面命中且恰好一次；任一 edit 失配即整体失配，
+ * 不产出任何渲染内容 —— 失配是「上游改了那一段」的信号，不是可容忍的警告。
+ */
+export interface OverrideEdit {
+  file: string;
+  find: string;
+  replace: string;
+}
+
+export interface OverrideRecord {
+  /** 中心仓相对路径，形如 overrides/<name>/override.json。 */
+  path: string;
+  for: string | null;
+  reason: string | null;
+  /** target 名列表；空数组表示所有站点都套用。 */
+  only_on: string[];
+  edits: OverrideEdit[];
+}
+
+export interface OverrideHit {
+  line: number;
+  /** 已带行号的上下文行，可直接打印。 */
+  context: string[];
+}
+
+export interface OverrideDiagnostic {
+  file: string;
+  find: string;
+  kind: "missing" | "ambiguous";
+  hits: OverrideHit[];
+  message: string;
+}
+
+export interface RenderedOverride {
+  ok: true;
+  record: string;
+  /** 渲染后的全部文件内容（相对路径 → LF 文本）。 */
+  files: Record<string, string>;
+  changed_files: string[];
+  source_sha256: Record<string, string>;
+  rendered_sha256: Record<string, string>;
+}
+
+export interface StaleOverride {
+  ok: false;
+  record: string;
+  diagnostics: OverrideDiagnostic[];
+}
+
+export type OverrideRenderResult = RenderedOverride | StaleOverride;
+
+/** 扫 overrides/<name>/override.json，按 name 建索引；坏记录直接报错，不静默跳过。 */
+export function readOverrides(registryRoot: string | null): Map<string, OverrideRecord> {
+  const records = new Map<string, OverrideRecord>();
+  if (registryRoot === null) return records;
+  const root = join(registryRoot, "overrides");
+  if (!isDirectory(root)) return records;
+
+  const names = readdirSync(root, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory())
+    .map((entry) => entry.name)
+    .sort();
+  for (const name of names) {
+    const path = join(root, name, "override.json");
+    if (!existsSync(path)) continue;
+    records.set(name, readRecord(path, `overrides/${name}/override.json`));
+  }
+  return records;
+}
+
+/** only_on 为空表示所有站点；非空时站点名必须在列表里才套用。 */
+export function overrideAppliesOn(record: OverrideRecord, target: string): boolean {
+  return record.only_on.length === 0 || record.only_on.includes(target);
+}
+
+/** 输入技能目录 + 覆盖层记录；成功给渲染内容与双哈希，失配给诊断且不给内容。 */
+export function renderOverride(
+  skill: { name: string; dir: string },
+  record: OverrideRecord,
+): OverrideRenderResult {
+  const source = readSkillFiles(skill.dir);
+  const files: Record<string, string> = { ...source };
+  const diagnostics: OverrideDiagnostic[] = [];
+
+  for (const edit of record.edits) {
+    const file = normalizeFile(edit.file);
+    const current = files[file];
+    if (current === undefined) {
+      diagnostics.push({
+        file,
+        find: edit.find,
+        kind: "missing",
+        hits: [],
+        message: `${file} 不在技能 ${skill.name} 里，锚点无法命中`,
+      });
+      continue;
+    }
+
+    const positions = occurrences(current, edit.find);
+    if (positions.length === 0) {
+      const hits = closestHits(current, edit.find);
+      diagnostics.push({
+        file,
+        find: edit.find,
+        kind: "missing",
+        hits,
+        message: hits.length === 0
+          ? `${file} 未命中锚点 "${clip(edit.find)}"，文件里没有近似行`
+          : `${file} 未命中锚点 "${clip(edit.find)}"，最接近的位置在第 ${hits[0]?.line ?? 0} 行`,
+      });
+      continue;
+    }
+
+    if (positions.length > 1) {
+      const lines = current.split("\n");
+      const hits = positions.map((position) => hitAt(lines, lineOf(current, position), 1));
+      diagnostics.push({
+        file,
+        find: edit.find,
+        kind: "ambiguous",
+        hits,
+        message: `${file} 的锚点 "${clip(edit.find)}" 命中 ${positions.length} 次（第 ${hits.map((hit) => hit.line).join("、")} 行），必须恰好一次`,
+      });
+      continue;
+    }
+
+    const position = positions[0] ?? 0;
+    files[file] = current.slice(0, position) + edit.replace + current.slice(position + edit.find.length);
+  }
+
+  if (diagnostics.length > 0) return { ok: false, record: record.path, diagnostics };
+
+  return {
+    ok: true,
+    record: record.path,
+    files,
+    changed_files: Object.keys(files).filter((file) => files[file] !== source[file]).sort(),
+    source_sha256: hashFiles(source),
+    rendered_sha256: hashFiles(files),
+  };
+}
+
+function readRecord(path: string, relative: string): OverrideRecord {
+  let raw: Record<string, unknown>;
+  try {
+    raw = readJsonFile<Record<string, unknown>>(path);
+  } catch (error) {
+    throw new CliError(`${relative} 无法读取：${(error as Error).message}`);
+  }
+  if (raw === null || typeof raw !== "object" || Array.isArray(raw)) {
+    throw new CliError(`${relative} 必须是 JSON 对象`);
+  }
+
+  const source = raw.edits;
+  if (!Array.isArray(source)) throw new CliError(`${relative} 的 edits 必须是数组`);
+
+  const edits: OverrideEdit[] = source.map((item, index) => {
+    const entry = item as Record<string, unknown> | null;
+    const label = `${relative} 第 ${index + 1} 条 edit`;
+    if (entry === null || typeof entry !== "object") throw new CliError(`${label} 必须是对象`);
+    if (typeof entry.file !== "string" || entry.file.length === 0) throw new CliError(`${label} 缺 file`);
+    if (typeof entry.find !== "string" || entry.find.length === 0) throw new CliError(`${label} 的 find 不能为空`);
+    if (typeof entry.replace !== "string") throw new CliError(`${label} 缺 replace`);
+    return { file: entry.file, find: entry.find, replace: entry.replace };
+  });
+
+  return {
+    path: relative,
+    for: typeof raw.for === "string" ? raw.for : null,
+    reason: typeof raw.reason === "string" ? raw.reason : null,
+    only_on: Array.isArray(raw.only_on)
+      ? raw.only_on.filter((item): item is string => typeof item === "string")
+      : [],
+    edits,
+  };
+}
+
+function readSkillFiles(dir: string): Record<string, string> {
+  const files: Record<string, string> = {};
+  walk(dir, "", files);
+  return files;
+}
+
+function walk(root: string, relative: string, files: Record<string, string>): void {
+  const current = relative === "" ? root : join(root, relative);
+  const entries = readdirSync(current, { withFileTypes: true })
+    .sort((left, right) => left.name.localeCompare(right.name));
+  for (const entry of entries) {
+    const child = relative === "" ? entry.name : `${relative}/${entry.name}`;
+    if (entry.isDirectory()) {
+      walk(root, child, files);
+      continue;
+    }
+    if (!entry.isFile()) continue;
+    files[child] = readFileSync(join(root, child), "utf8").replace(/\r\n/g, "\n");
+  }
+}
+
+function hashFiles(files: Record<string, string>): Record<string, string> {
+  const hashes: Record<string, string> = {};
+  for (const [file, content] of Object.entries(files)) {
+    hashes[file] = hashBuffer(Buffer.from(content, "utf8"));
+  }
+  return hashes;
+}
+
+function normalizeFile(file: string): string {
+  return file.replace(/\\/g, "/").replace(/^\.\//, "");
+}
+
+function occurrences(content: string, find: string): number[] {
+  const positions: number[] = [];
+  let index = content.indexOf(find);
+  while (index !== -1) {
+    positions.push(index);
+    index = content.indexOf(find, index + find.length);
+  }
+  return positions;
+}
+
+function lineOf(content: string, position: number): number {
+  let line = 1;
+  for (let index = 0; index < position; index += 1) {
+    if (content[index] === "\n") line += 1;
+  }
+  return line;
+}
+
+function hitAt(lines: readonly string[], line: number, radius: number): OverrideHit {
+  const from = Math.max(1, line - radius);
+  const to = Math.min(lines.length, line + radius);
+  const width = String(to).length;
+  const context: string[] = [];
+  for (let number = from; number <= to; number += 1) {
+    context.push(`${String(number).padStart(width, " ")} | ${lines[number - 1] ?? ""}`);
+  }
+  return { line, context };
+}
+
+/** 未命中时找目标文件里最接近锚点的行：用首行公共前缀做相似度，够不上就承认没有近似行。 */
+function closestHits(content: string, find: string): OverrideHit[] {
+  const lines = content.split("\n");
+  const anchor = firstAnchorLine(find);
+  if (anchor.length < 4) return [];
+
+  let bestLine = 0;
+  let bestScore = 0;
+  for (let index = 0; index < lines.length; index += 1) {
+    const line = (lines[index] ?? "").trim();
+    if (line.length === 0) continue;
+    const score = commonPrefix(line, anchor);
+    if (score > bestScore) {
+      bestScore = score;
+      bestLine = index + 1;
+    }
+  }
+
+  if (bestScore < Math.min(4, anchor.length)) return [];
+  return [hitAt(lines, bestLine, 2)];
+}
+
+function firstAnchorLine(find: string): string {
+  for (const line of find.split("\n")) {
+    const trimmed = line.trim();
+    if (trimmed.length > 0) return trimmed;
+  }
+  return "";
+}
+
+function commonPrefix(left: string, right: string): number {
+  const limit = Math.min(left.length, right.length);
+  let index = 0;
+  while (index < limit && left[index] === right[index]) index += 1;
+  return index;
+}
+
+function clip(find: string): string {
+  const flat = find.replace(/\s+/g, " ").trim();
+  return flat.length > 48 ? `${flat.slice(0, 48)}…` : flat;
+}
