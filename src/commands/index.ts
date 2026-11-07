@@ -1,6 +1,7 @@
 import { command as dashboardCommand } from "./dashboard.js";
 import { placeholderCommand } from "./placeholder.js";
 import { command as statusCommand } from "./status.js";
+import { command as syncCommand } from "./sync.js";
 import type { Command } from "./types.js";
 
 /**
@@ -8,7 +9,7 @@ import type { Command } from "./types.js";
  * 实现某张票时，把对应占位换成该命令模块的 run，不要新增动词。
  */
 export const COMMANDS: readonly Command[] = [
-  placeholderCommand("sync", "把中心仓内容投射到站点", "T04"),
+  syncCommand,
   statusCommand,
   placeholderCommand("check", "手动检查上游是否有更新（只问不改）", "T05"),
   dashboardCommand,

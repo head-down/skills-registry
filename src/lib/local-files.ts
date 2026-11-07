@@ -7,6 +7,11 @@ import { isDirectory } from "./sites.js";
 export interface StateSkill {
   target?: string;
   path?: string;
+  /** 上游归属，例如 <pack>/<name>；无法判定时为 null。 */
+  owner?: string | null;
+  /** { type: override|fork|vendor|public|project|local, override?, scope? }。 */
+  origin?: unknown;
+  resolved_commit?: string | null;
   deployed_at?: string;
   deployed_files?: string[];
   source_sha256?: Record<string, string>;
@@ -68,6 +73,11 @@ export function readState(metaDir: string): SiteState | null {
       skills[name] = {
         target: typeof entry.target === "string" ? entry.target : undefined,
         path: typeof entry.path === "string" ? entry.path : undefined,
+        owner: typeof entry.owner === "string" ? entry.owner : null,
+        origin: entry.origin !== null && typeof entry.origin === "object" && !Array.isArray(entry.origin)
+          ? entry.origin
+          : null,
+        resolved_commit: typeof entry.resolved_commit === "string" ? entry.resolved_commit : null,
         deployed_at: typeof entry.deployed_at === "string" ? entry.deployed_at : undefined,
         deployed_files: stringArray(entry.deployed_files),
         source_sha256: hashMap(entry.source_sha256),
