@@ -56,6 +56,7 @@ function contractDoc(): Record<string, unknown> {
     warnings: [
       { code: "shadowed-copy", site: "mine", name: "grilling", message: "项目 mine 的 grilling 遮蔽全局 grilling" },
       { code: "zombie", site: "global", name: "caveman", message: "全局站点的 caveman 已被 aliases.json 标记删除（zombie）" },
+      { code: "override-stale", site: "global", name: "skill-override-stale", message: "skill-override-stale 的覆盖层失配（overrides/skill-override-stale/override.json），本次不投射、保留已部署版本" },
     ],
     snapshots: [],
     last_clean_sync: null,
@@ -145,6 +146,9 @@ test("dashboard 从 status.json 渲染全部生命周期、异常与 declined", 
   assert.match(warningsBlock, /项目 mine 有 1 个未纳管的技能（orphan）/);
   assert.match(warningsBlock, /项目 mine 的 grilling 遮蔽全局 grilling/);
   assert.match(warningsBlock, /caveman 已被 aliases\.json 标记删除/);
+  // T03 新增的 override-stale 告警码按「其它告警」逐条呈现，不需要特判文案。
+  assert.match(warningsBlock, /覆盖层失配/);
+  assert.match(warningsBlock, /skill-override-stale/);
 
   // declined 不进告警区。
   assert.doesNotMatch(warningsBlock, /legacy-x/);
