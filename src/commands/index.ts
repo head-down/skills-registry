@@ -1,6 +1,8 @@
 import { command as dashboardCommand } from "./dashboard.js";
 import { placeholderCommand } from "./placeholder.js";
 import { command as pruneCommand } from "./prune.js";
+import { command as restoreCommand } from "./restore.js";
+import { command as snapshotsCommand } from "./snapshots.js";
 import { command as statusCommand } from "./status.js";
 import { command as syncCommand } from "./sync.js";
 import type { Command } from "./types.js";
@@ -20,7 +22,7 @@ export const COMMANDS: readonly Command[] = [
   placeholderCommand("fork", "生成自有变体", "T09"),
   placeholderCommand("collect", "把部署目录的改动收回中心仓", "T09"),
   placeholderCommand("upgrade", "升级或回滚上游到指定 ref", "T05"),
-  placeholderCommand("restore", "用快照恢复部署目录", "T10"),
-  placeholderCommand("snapshots", "列举或回收快照", "T10"),
+  restoreCommand,
+  snapshotsCommand,
   pruneCommand,
 ];
