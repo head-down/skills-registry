@@ -363,7 +363,7 @@ test("projects[] 给出 requires / broken_ref / shadowed，项目自有技能不
     { name: "teach", mode: "project", resolved: false },
     { name: "ghost", mode: "global", resolved: false },
   ]);
-  assert.deepEqual(project?.broken_ref, ["ghost"]);
+  assert.deepEqual(project?.broken_ref, [{ name: "ghost", alias_candidates: [] }]);
   assert.deepEqual(project?.shadowed, []);
   assert.deepEqual(doc.orphans, [], "项目自有技能是受管的，不是 orphan");
 });

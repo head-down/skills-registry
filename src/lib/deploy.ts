@@ -1,10 +1,18 @@
 import { cpSync, existsSync, lstatSync, mkdirSync, renameSync, rmSync, writeFileSync, type Stats } from "node:fs";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
+import { brokenRefs, resolveRequires, type BrokenRef } from "./binding.js";
 import { CliError } from "./errors.js";
 import { shortHeadSha } from "./git.js";
 import { diffHashes, hashDirectory } from "./hash.js";
 import { stringifyJson, writeJsonFile } from "./json.js";
-import { readState, type SiteState, type StateSkill } from "./local-files.js";
+import {
+  readAliases,
+  readProjectManifest,
+  readState,
+  type ProjectManifest,
+  type SiteState,
+  type StateSkill,
+} from "./local-files.js";
 import {
   assertOverrideScopes,
   overrideAppliesOn,
@@ -21,9 +29,12 @@ import {
 import {
   GLOBAL_TARGET,
   expandPath,
+  findProjectRoot,
   globalSite,
   isDirectory,
   loadConfig,
+  projectSite,
+  type LocalConfig,
   type Site,
 } from "./sites.js";
 import { createSnapshot, pruneSnapshots } from "./snapshot.js";
@@ -34,11 +45,14 @@ export type DiffKind = "missing" | "updated" | "identical" | "blocked";
 
 export type SkillOrigin =
   | { type: "public" | "vendor" | "fork" | "project" | "local" }
-  | { type: "override"; override: string };
+  | { type: "override"; override: string }
+  /** 只出现在 sync 报告的引用校验行上：表示「这一行是引用声明，不是部署来源」。 */
+  | { type: "reference" };
 
 export interface SyncOutcome {
   name: string;
-  scope: Scope;
+  /** 引用失效时源技能不存在，scope 只能是 unknown。 */
+  scope: Scope | "unknown";
   path: string;
   kind: DiffKind;
   origin: SkillOrigin;
@@ -52,6 +66,18 @@ export interface SyncOutcome {
   error: string | null;
 }
 
+export interface ProjectSyncDocument {
+  project: string;
+  deploy_dir: string;
+  dry_run: boolean;
+  ok: boolean;
+  summary: Record<string, number>;
+  skills: SyncOutcome[];
+  broken_ref: BrokenRef[];
+  /** 项目内同名硬冲突：项目自有技能与 mode: project 引用撞名。 */
+  conflicts: string[];
+}
+
 export interface SyncDocument {
   schema_version: number;
   site: string;
@@ -61,6 +87,8 @@ export interface SyncDocument {
   summary: Record<string, number>;
   skills: SyncOutcome[];
   last_clean_sync: unknown;
+  /** cwd 落在项目内时的项目站点投射结果；不在项目内为空数组。 */
+  projects: ProjectSyncDocument[];
 }
 
 export interface SyncRun {
@@ -74,6 +102,8 @@ export interface SyncRun {
 
 export interface SyncOptions {
   home: string;
+  /** 用来发现项目根：向上找 .skills.json。 */
+  cwd?: string;
   dryRun: boolean;
   force: boolean;
   /** upgrade 已经把上游检查做过了，不必再问一次网络。 */
@@ -81,7 +111,7 @@ export interface SyncOptions {
   now?: Date;
 }
 
-interface SkillPlan {
+export interface SkillPlan {
   skill: RegistrySkill;
   kind: DiffKind;
   reason: string | null;
@@ -121,7 +151,7 @@ export function runSync(options: SyncOptions): SyncRun {
   const plans = [...index.byName.values()]
     .filter((skill) => targetsGlobal(skill, GLOBAL_TARGET))
     .sort((left, right) => left.name.localeCompare(right.name))
-    .map((skill) => planSkill(skill, site, overrides, state, options.force));
+    .map((skill) => planSkill(skill, site, GLOBAL_TARGET, overrides, state, options.force));
 
   const outcomes: SyncOutcome[] = [];
   let stateDirty = false;
@@ -150,6 +180,7 @@ export function runSync(options: SyncOptions): SyncRun {
       const entry = stateEntry(
         plan,
         site,
+        GLOBAL_TARGET,
         previous?.deployed_at ?? deployedAt,
         // 内容一致时不追新 commit：纯记账修补不得因为中心仓有了新提交就改写 state。
         previous?.resolved_commit ?? resolvedCommit,
@@ -170,6 +201,21 @@ export function runSync(options: SyncOptions): SyncRun {
       stateDirty = true;
     } catch (error) {
       outcome.error = (error as Error).message;
+    }
+  }
+
+  // dry-run 不写盘，但下游（项目引用校验）要看到「本轮打算铺成什么样」。
+  if (options.dryRun) {
+    for (const plan of plans) {
+      if (plan.kind === "blocked") continue;
+      nextSkills[plan.skill.name] = stateEntry(
+        plan,
+        site,
+        GLOBAL_TARGET,
+        state?.skills[plan.skill.name]?.deployed_at ?? deployedAt,
+        state?.skills[plan.skill.name]?.resolved_commit ?? resolvedCommit,
+        state?.skills[plan.skill.name]?.last_restore ?? null,
+      );
     }
   }
 
@@ -194,21 +240,42 @@ export function runSync(options: SyncOptions): SyncRun {
     writeStateFile(site, next);
   }
 
-  const summary: Record<string, number> = { missing: 0, updated: 0, identical: 0, blocked: 0, failed };
-  for (const outcome of outcomes) {
-    if (outcome.kind === "blocked" || outcome.error !== null) continue;
-    summary[outcome.kind] = (summary[outcome.kind] ?? 0) + 1;
-  }
+  const summary: Record<string, number> = summarize(outcomes);
+
+  // 项目站点：cwd 落在项目内（向上找到 .skills.json）才处理，全局站点恒同步。
+  const projectRoot = options.cwd === undefined ? null : findProjectRoot(options.cwd);
+  const manifest = projectRoot === null ? null : readProjectManifest(projectRoot);
+  const projectRun = projectRoot === null || manifest === null
+    ? null
+    : runProjectSync({
+      projectRoot,
+      manifest,
+      config,
+      home: options.home,
+      globalSite: site,
+      globalState: {
+        schema_version: state?.schema_version ?? 1,
+        site: site.id,
+        last_clean_sync: lastCleanSync,
+        skills: nextSkills,
+      },
+      dryRun: options.dryRun,
+      force: options.force,
+      now,
+    });
+
+  const allOk = ok && (projectRun === null || projectRun.doc.ok);
 
   const doc: SyncDocument = {
     schema_version: 1,
     site: site.id,
     dry_run: options.dryRun,
-    ok,
+    ok: allOk,
     generated_at: deployedAt,
     summary,
     skills: outcomes,
     last_clean_sync: lastCleanSync,
+    projects: projectRun === null ? [] : [projectRun.doc],
   };
 
   for (const outcome of outcomes) {
@@ -216,19 +283,37 @@ export function runSync(options: SyncOptions): SyncRun {
     const detail = outcome.error ?? outcome.reason;
     warnings.push(`sync: ${outcome.name}  ${labelOf(outcome)}${detail === null ? "" : `  ${detail}`}`);
   }
+  // 项目告警排在全局之后：先看全局，再看 cwd 所在的项目站点。
+  if (projectRun !== null) warnings.push(...projectRun.warnings);
 
-  return { doc, human: humanSummary(site, outcomes, summary, options.dryRun), warnings, ok };
+  const globalHuman = humanSummary(site, outcomes, summary, options.dryRun);
+  const human = projectRun === null ? globalHuman : `${globalHuman}\n${projectRun.human}`;
+
+  return { doc, human, warnings, ok: allOk };
 }
 
-function planSkill(
+function summarize(outcomes: readonly SyncOutcome[]): Record<string, number> {
+  const summary: Record<string, number> = { missing: 0, updated: 0, identical: 0, blocked: 0, failed: 0 };
+  for (const outcome of outcomes) {
+    // 执行期失败在计划分类之上另记一笔：汇总里两种数都要能看见。
+    if (outcome.error !== null) continue;
+    summary[outcome.kind] = (summary[outcome.kind] ?? 0) + 1;
+  }
+  summary.failed = outcomes.filter((outcome) => outcome.error !== null).length;
+  return summary;
+}
+
+/** target 是站点的 target 名（codebuddy-global / project:<name>），覆盖层只对它生效。 */
+export function planSkill(
   skill: RegistrySkill,
   site: Site,
+  targetName: string,
   overrides: Map<string, OverrideRecord>,
   state: SiteState | null,
   force: boolean,
 ): SkillPlan {
   const record = overrides.get(skill.name);
-  const origin = originOf(skill, record);
+  const origin = originOf(skill, record, targetName);
   const target = join(site.deploy_dir, skill.name);
   const blocked = (reason: string, sourceSha: Record<string, string>): SkillPlan => ({
     skill,
@@ -240,7 +325,7 @@ function planSkill(
     rendered: null,
   });
 
-  const applies = record !== undefined && overrideAppliesOn(record, GLOBAL_TARGET);
+  const applies = record !== undefined && overrideAppliesOn(record, targetName);
   const render = record !== undefined && applies ? renderOverride(skill, record) : null;
   if (render !== null && !render.ok) {
     const detail = render.diagnostics.map((entry) => entry.message).join("；");
@@ -281,7 +366,7 @@ function planSkill(
 }
 
 /** 渲染到临时目录 → 校验渲染后哈希 → 既有目标进快照 → 删除目标 → 移入临时目录。 */
-function deploySkill(
+export function deploySkill(
   plan: SkillPlan,
   site: Site,
   now: Date,
@@ -322,7 +407,7 @@ function deploySkill(
   pruneSnapshots(site.meta_dir, site.id, plan.skill.name);
   return {
     snapshot,
-    entry: stateEntry(plan, site, now.toISOString(), resolvedCommit),
+    entry: stateEntry(plan, site, site.target ?? GLOBAL_TARGET, now.toISOString(), resolvedCommit),
   };
 }
 
@@ -334,15 +419,16 @@ function writeRendered(root: string, files: Record<string, string>): void {
   }
 }
 
-function stateEntry(
+export function stateEntry(
   plan: SkillPlan,
   site: Site,
+  targetName: string,
   deployedAt: string,
   resolvedCommit: string | null,
   lastRestore: unknown = null,
 ): StateSkill {
   return {
-    target: GLOBAL_TARGET,
+    target: targetName,
     path: join(site.deploy_dir, plan.skill.name),
     owner: ownerOf(plan.skill),
     origin: plan.origin,
@@ -362,8 +448,8 @@ function sameEntry(left: StateSkill | undefined, right: StateSkill): boolean {
   return stringifyJson(left) === stringifyJson(right);
 }
 
-function originOf(skill: RegistrySkill, record: OverrideRecord | undefined): SkillOrigin {
-  if (record !== undefined && overrideAppliesOn(record, GLOBAL_TARGET)
+function originOf(skill: RegistrySkill, record: OverrideRecord | undefined, targetName: string): SkillOrigin {
+  if (record !== undefined && overrideAppliesOn(record, targetName)
     && (skill.scope === "public" || skill.scope === "vendor")) {
     // 与 T03 定稿的形状一致：只记「来自覆盖层」与记录路径，scope 由中心仓现状提供。
     return { type: "override", override: record.path };
@@ -439,8 +525,254 @@ function compact(date: Date): string {
   return date.toISOString().replace(/[-:]/g, "").replace(/\.\d{3}Z$/, "Z");
 }
 
-function writeStateFile(site: Site, state: SiteState): void {
+export function writeStateFile(site: Site, state: SiteState): void {
   // 走 lib/json 的写盘约定：键排序、两空格、末尾换行、无 CRLF。
   writeJsonFile(join(site.meta_dir, "state.json"), state);
 }
 
+interface ProjectSyncOptions {
+  projectRoot: string;
+  manifest: ProjectManifest;
+  config: LocalConfig;
+  home: string;
+  globalSite: Site;
+  globalState: SiteState;
+  dryRun: boolean;
+  force: boolean;
+  now: Date;
+}
+
+interface ProjectSyncRun {
+  doc: ProjectSyncDocument;
+  human: string;
+  warnings: string[];
+}
+
+/**
+ * 项目站点投射：项目自有技能（projects/<p>/）+ requires 的 mode: project 引用。
+ * mode: global 只校验全局站点，不写项目目录；源失效只报错，不删项目里的旧副本。
+ */
+function runProjectSync(options: ProjectSyncOptions): ProjectSyncRun {
+  const manifest = options.manifest;
+  const project = manifest.project ?? basename(options.projectRoot);
+  const site = projectSite(options.projectRoot, project);
+  // 本机配置是中心仓位置的权威；项目声明只在机器上没配时兜底，避免两个索引各说一套。
+  const registryRoot = resolveRegistry(options.config.registry ?? manifest.registry, options.home);
+  const index = readRegistry(registryRoot, { activeForks: options.config.active_forks, project });
+  const overrides = readOverrides(registryRoot);
+  // 覆盖层只对 public / vendor 生效：同一技能上与 fork 互斥的规则在项目站点同样适用。
+  assertOverrideScopes(overrides, index);
+  const aliases = readAliases(registryRoot);
+  const state = readState(site.meta_dir);
+  const resolvedCommit = shortHeadSha(registryRoot);
+  const deployedAt = options.now.toISOString();
+  const targetName = site.target ?? `project:${project}`;
+
+  const requires = resolveRequires(manifest, index, {
+    globalSite: options.globalSite,
+    globalState: options.globalState,
+    projectSite: site,
+    projectState: state,
+  });
+  const broken = brokenRefs(requires, aliases);
+
+  // 项目内同名只允许一份：项目自有技能留下，撞名的 mode: project 引用拒绝投射。
+  const owned = new Set<string>(index.projectSkills.keys());
+  for (const [existing, entry] of Object.entries(state?.skills ?? {})) {
+    if (originTypeOf(entry) === "project") owned.add(existing);
+  }
+  const refused = new Set<string>();
+  const conflicts: string[] = [];
+  for (const entry of requires) {
+    if (entry.mode !== "project" || !owned.has(entry.name)) continue;
+    refused.add(entry.name);
+    conflicts.push(entry.name);
+  }
+
+  const outcomes: SyncOutcome[] = [];
+  for (const conflict of conflicts) {
+    outcomes.push({
+      name: conflict,
+      scope: "project",
+      path: join(site.deploy_dir, conflict),
+      kind: "blocked",
+      origin: { type: "project" },
+      written: false,
+      snapshot: null,
+      reason: "项目内同名硬冲突：项目自有技能与 mode: project 引用撞名，拒绝投射",
+      error: null,
+    });
+  }
+
+  for (const entry of requires) {
+    if (!entry.broken) continue;
+    const candidates = broken.find((record) => record.name === entry.name)?.alias_candidates ?? [];
+    outcomes.push({
+      name: entry.name,
+      scope: "unknown",
+      path: join(site.deploy_dir, entry.name),
+      kind: "blocked",
+      origin: { type: "reference" },
+      written: false,
+      snapshot: null,
+      reason: `引用失效（broken-ref）：${entry.reason ?? "源不存在"}`
+        + (candidates.length === 0 ? "" : `；别名候选：${candidates.join("、")}`)
+        + "；项目里的旧副本不删除",
+      error: null,
+    });
+  }
+
+  const work: RegistrySkill[] = [];
+  const seen = new Set<string>();
+  const add = (skill: RegistrySkill): void => {
+    if (seen.has(skill.name)) return;
+    seen.add(skill.name);
+    work.push(skill);
+  };
+  // 项目自有技能永远归它自己：冲突时只拒绝那条引用，不回退到「谁后投谁赢」。
+  for (const skill of [...index.projectSkills.values()].sort((left, right) => left.name.localeCompare(right.name))) {
+    add(skill);
+  }
+  for (const entry of requires) {
+    if (entry.mode !== "project" || entry.skill === null || refused.has(entry.name)) continue;
+    add(entry.skill);
+  }
+
+  const plans = work.map((skill) => planSkill(skill, site, targetName, overrides, state, options.force));
+  let stateDirty = false;
+  const nextSkills: Record<string, StateSkill> = { ...(state?.skills ?? {}) };
+
+  for (const plan of plans) {
+    const outcome: SyncOutcome = {
+      name: plan.skill.name,
+      scope: plan.skill.scope,
+      path: join(site.deploy_dir, plan.skill.name),
+      kind: plan.kind,
+      origin: plan.origin,
+      written: false,
+      snapshot: null,
+      reason: plan.reason,
+      error: null,
+    };
+    outcomes.push(outcome);
+
+    if (options.dryRun) {
+      if (plan.kind !== "blocked") {
+        nextSkills[plan.skill.name] = stateEntry(
+          plan,
+          site,
+          targetName,
+          state?.skills[plan.skill.name]?.deployed_at ?? deployedAt,
+          state?.skills[plan.skill.name]?.resolved_commit ?? resolvedCommit,
+          state?.skills[plan.skill.name]?.last_restore ?? null,
+        );
+      }
+      continue;
+    }
+    if (plan.kind === "blocked") continue;
+
+    if (plan.kind === "identical") {
+      const previous = state?.skills[plan.skill.name];
+      const entry = stateEntry(
+        plan,
+        site,
+        targetName,
+        previous?.deployed_at ?? deployedAt,
+        previous?.resolved_commit ?? resolvedCommit,
+        previous?.last_restore ?? null,
+      );
+      if (!sameEntry(previous, entry)) {
+        nextSkills[plan.skill.name] = entry;
+        stateDirty = true;
+      }
+      continue;
+    }
+
+    try {
+      const result = deploySkill(plan, site, options.now, resolvedCommit);
+      outcome.written = true;
+      outcome.snapshot = result.snapshot;
+      nextSkills[plan.skill.name] = result.entry;
+      stateDirty = true;
+    } catch (error) {
+      outcome.error = (error as Error).message;
+    }
+  }
+
+  // mode: global 只校验：全局站点已投射且来源匹配，绝不在项目目录里补一份。
+  for (const entry of requires) {
+    if (entry.mode !== "global") continue;
+    outcomes.push({
+      name: entry.name,
+      scope: entry.skill?.scope ?? "unknown",
+      path: join(options.globalSite.deploy_dir, entry.name),
+      kind: entry.resolved ? "identical" : "blocked",
+      origin: { type: "reference" },
+      written: false,
+      snapshot: null,
+      reason: entry.resolved ? null : `${entry.reason}：mode: global 只校验，不写项目目录`,
+      error: null,
+    });
+  }
+
+  const summary = summarize(outcomes);
+  const ok = outcomes.every((outcome) => outcome.kind !== "blocked" && outcome.error === null);
+  const written = outcomes.filter((outcome) => outcome.written).length;
+
+  // 项目站点只为真实部署建元数据：只有 mode: global 引用的项目不该被写出一份空 state。
+  let lastCleanSync = state?.last_clean_sync ?? null;
+  if (!options.dryRun && ok && written > 0) {
+    lastCleanSync = { at: deployedAt, commit: resolvedCommit };
+    stateDirty = true;
+  }
+
+  if (!options.dryRun && stateDirty) {
+    writeStateFile(site, {
+      schema_version: state?.schema_version ?? 1,
+      site: site.id,
+      last_clean_sync: lastCleanSync,
+      skills: nextSkills,
+    });
+  }
+
+  const warnings: string[] = [];
+  for (const outcome of outcomes) {
+    if (outcome.kind === "identical") continue;
+    const detail = outcome.error ?? outcome.reason;
+    warnings.push(
+      `sync: 项目 ${project} 的 ${outcome.name}  ${labelOf(outcome)}${detail === null ? "" : `  ${detail}`}`,
+    );
+  }
+
+  const lines = [
+    `${site.label} ${site.deploy_dir}${options.dryRun ? "（--dry-run，未写盘）" : ""}`,
+    ...outcomes.map((outcome) => {
+      const detail = outcome.error ?? outcome.reason;
+      return `  ${outcome.name.padEnd(20)}${labelOf(outcome)}${detail === null ? "" : `  ${detail}`}`;
+    }),
+    `汇总：新增 ${summary.missing ?? 0}，更新 ${summary.updated ?? 0}，一致 ${summary.identical ?? 0}，阻断 ${summary.blocked ?? 0}`
+      + (options.dryRun ? "" : `，失败 ${summary.failed ?? 0}`),
+  ];
+
+  return {
+    doc: {
+      project,
+      deploy_dir: site.deploy_dir,
+      dry_run: options.dryRun,
+      ok,
+      summary,
+      skills: outcomes,
+      broken_ref: broken,
+      conflicts,
+    },
+    human: lines.join("\n"),
+    warnings,
+  };
+}
+
+function originTypeOf(entry: StateSkill): string | null {
+  const origin = entry.origin;
+  if (origin === null || typeof origin !== "object" || Array.isArray(origin)) return null;
+  const type = (origin as Record<string, unknown>).type;
+  return typeof type === "string" ? type : null;
+}

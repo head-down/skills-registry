@@ -278,6 +278,7 @@ registry **不登记消费者**：它不知道谁在用，也不需要知道。�
 - **失效即报错。** 源被删 / 改名 → `broken-ref`：不删项目里的旧副本、不自动按 `aliases.json` 重链，`status` 打印别名候选，人工确认是重链还是转 fork。项目仍可运行，坏的是「下次 sync」。
 - **同名硬冲突。** 同一项目内一个 `name` 只允许一份；项目自有技能与 `mode: project` 引用撞名 → 拒绝投射并报错，不按投射顺序覆盖。跨 scope 仍按 §3.1：项目遮蔽全局。
 - **未声明的存在是 `orphan`**：不投射、也不删除，清理走 `prune`。
+- **sync 的站点范围**：全局站点恒同步；cwd 落在某个项目内（向上找到 `.skills.json`）时，额外处理该项目站点。只有 `mode: global` 引用的项目不会被写出一份空的项目 `state.json`。
 
 ## 7. 覆盖层：本地定制怎么表达才不会丢
 
@@ -585,6 +586,7 @@ skills prune [--apply] [--purge] [--yes]
   "skills": [
     {
       "name": "implement",
+      "site": "global",
       "scope": "vendor",
       "status": "overridden",
       "version": "1.3.2",
@@ -608,7 +610,7 @@ skills prune [--apply] [--purge] [--yes]
     {
       "project": "mine",
       "requires": [{ "name": "teach", "mode": "project", "resolved": true }],
-      "broken_ref": [],
+      "broken_ref": [{ "name": "grilling", "alias_candidates": ["grilling-v2"] }],
       "shadowed": ["grilling"]
     }
   ]
@@ -618,6 +620,7 @@ skills prune [--apply] [--purge] [--yes]
 - 状态词分两层（§0.4）：技能生命周期进 `skills[].status`（封闭枚举），库存异常进 `orphans[]` / `declined[]`。
 - 稳定性承诺：**只增不删**；删字段或改语义升 major。
 - 每个 `.skills.json` 的解析结果、`broken-ref`、`shadowed` 列表都在 `projects[]` 里，看板不需要自己算。
+- `skills[]` 同时收全局与项目站点的受管技能，`site` 区分是哪一份；项目站点的 `mode: project` 引用与自有技能也在这里报生命周期词。
 
 ## 14. 技术栈落地
 
@@ -725,7 +728,7 @@ CLI 第一次真正写盘前，三条全过：
 
 1. **override → fork 升格的落盘细节**：`derived_from` 写 commit 还是 ref 加 commit、variant 命名规则、升格后 `lock.json` / `skill.json` 的字段变更。粗粒度已定（§7.4），细节留实现时定。
 2. **`status.json` 的 `orphans[].kind` 取值全集**：`orphan` / `shadowed` / `zombie` 的划分由 §10 的三档告警与 `aliases.json` 推得，契约未逐项列举；实现时定稿并纳入「只增不删」。
-3. **`projects[]` 的字段全集**：§13 给出 `requires` / `broken_ref` / `shadowed` 三项，是否还要 `declined_count`、`orphan_count` 待实现时定。
+3. ~~**`projects[]` 的字段全集**~~：已定稿为 `project` / `requires` / `broken_ref` / `shadowed` 四项；`declined` 留在顶层，不重复进项目视图。
 
 ## 18. 已排除（本期不做，后续期另议）
 

@@ -1,5 +1,6 @@
 import { existsSync, readdirSync } from "node:fs";
 import { basename, join } from "node:path";
+import { brokenRefs, resolveRequires } from "./binding.js";
 import { CliError } from "./errors.js";
 import { diffHashes, hashDirectory } from "./hash.js";
 import {
@@ -52,6 +53,8 @@ export type AnomalyKind = "orphan" | "shadowed" | "zombie";
 
 export interface SkillDocument {
   name: string;
+  /** 这份部署所在站点：global 或项目名。 */
+  site: string;
   scope: string;
   status: Lifecycle;
   version: string | null;
@@ -88,7 +91,8 @@ export interface WarningDocument {
 export interface ProjectDocument {
   project: string;
   requires: { name: string; mode: string; resolved: boolean }[];
-  broken_ref: string[];
+  /** 源被删除或改名、解析不到技能来源的引用；别名候选供人工重链。 */
+  broken_ref: { name: string; alias_candidates: string[] }[];
   shadowed: string[];
 }
 
@@ -138,7 +142,9 @@ export function computeStatus(options: { cwd: string; home: string }): StatusRun
   const projectName = projectRoot === null ? null : manifest?.project ?? basename(projectRoot);
   const project = projectRoot === null ? null : projectSite(projectRoot, projectName ?? basename(projectRoot));
 
-  const registryRoot = config.registry === null ? null : expandPath(config.registry, options.home);
+  // 与 sync 同一口径：本机配置优先，项目声明只在机器上没配时兜底。
+  const declaredRegistry = config.registry ?? manifest?.registry ?? null;
+  const registryRoot = declaredRegistry === null ? null : expandPath(declaredRegistry, options.home);
   const index = readRegistry(registryRoot, {
     activeForks: config.active_forks,
     project: projectName,
@@ -153,15 +159,36 @@ export function computeStatus(options: { cwd: string; home: string }): StatusRun
   const globalNames = scanSkillNames(global.deploy_dir);
   const projectNames = project === null ? new Set<string>() : scanSkillNames(project.deploy_dir);
   const globalState = readState(global.meta_dir);
+  const projectState = project === null ? null : readState(project.meta_dir);
 
   const declined = manifest?.declined ?? [];
   const declinedNames = new Set(declined.map((entry) => entry.name));
   const isDeleted = (name: string): boolean => aliases.get(name)?.deleted === true;
 
+  // 引用解析与 sync 共用同一处判定：mode: global 看全局站点，mode: project 看项目站点。
+  const requires = project === null || manifest === null
+    ? []
+    : resolveRequires(manifest, index, {
+      globalSite: global,
+      globalState,
+      projectSite: project,
+      projectState,
+    });
+  const broken = brokenRefs(requires, aliases);
+  const brokenNames = new Set(broken.map((entry) => entry.name));
+  // 项目里声明过的名字（自有技能、mode: project 引用、失效引用）都是受管的，不算 orphan。
+  const declaredProject = new Set<string>(index.projectSkills.keys());
+  for (const entry of requires) {
+    if (entry.mode !== "project") continue;
+    declaredProject.add(entry.name);
+  }
+  for (const name of brokenNames) declaredProject.add(name);
+
+  // 遮蔽只算「没被声明过的同名副本」：mode: global 声明之下还留一份才算遮蔽。
   const shadowedNames = project === null
     ? []
     : [...projectNames]
-      .filter((name) => globalNames.has(name) && !isDeleted(name))
+      .filter((name) => globalNames.has(name) && !isDeleted(name) && !declaredProject.has(name))
       .sort();
 
   const anomalies: OrphanDocument[] = [];
@@ -199,9 +226,7 @@ export function computeStatus(options: { cwd: string; home: string }): StatusRun
       .filter((skill) => targetsGlobal(skill, GLOBAL_TARGET))
       .map((skill) => skill.name),
   );
-  const expectedProject = new Set(index.projectSkills.keys());
-  const projectDeclared = manifest?.requires.filter((entry) => entry.mode === "project") ?? [];
-  for (const entry of projectDeclared) expectedProject.add(entry.name);
+  const expectedProject = declaredProject;
   const shadowedSet = new Set(shadowedNames);
 
   // 普通 orphan：站点上有、没有任何记录管它。按站点一行计数，不逐条点名。
@@ -226,36 +251,60 @@ export function computeStatus(options: { cwd: string; home: string }): StatusRun
     warningLines.push(`警告：${message}`);
   }
 
-  const built: BuiltSkill[] = [];
   const zombieNames = new Set(
     anomalies.filter((entry) => entry.kind === "zombie").map((entry) => entry.name),
   );
+
+  const globalBuilt: BuiltSkill[] = [];
   for (const name of [...expectedGlobal].sort()) {
     if (shadowedSet.has(name) || zombieNames.has(name)) continue;
     const skill = index.byName.get(name);
     if (skill === undefined) continue;
-    built.push(buildSkillDocument(skill, global, globalState, lock, overrides, upstream));
+    globalBuilt.push(buildSkillDocument(skill, global, globalState, lock, overrides, upstream));
   }
-  const skills = built.map((entry) => entry.doc);
+
+  // 项目站点只算受管的名字：自有技能与 mode: project 引用；失效引用单独成 broken-ref。
+  const projectBuilt: BuiltSkill[] = [];
+  const brokenBuilt: SkillDocument[] = [];
+  if (project !== null) {
+    for (const name of [...expectedProject].sort()) {
+      if (zombieNames.has(name)) continue;
+      if (brokenNames.has(name)) {
+        brokenBuilt.push(brokenSkillDocument(name, project.id));
+        continue;
+      }
+      const skill = index.projectSkills.get(name) ?? index.byName.get(name);
+      if (skill === undefined) continue;
+      projectBuilt.push(buildSkillDocument(skill, project, projectState, lock, overrides, upstream));
+    }
+  }
+
+  const built = [...globalBuilt, ...projectBuilt];
+  const skills = [...built.map((entry) => entry.doc), ...brokenBuilt];
 
   for (const entry of built) {
     if (entry.behind === null) continue;
-    const message = `${entry.doc.name} 落后上游（${entry.behind.pinned} → ${entry.behind.latest}）`;
-    warnings.push({ code: "behind", site: "global", name: entry.doc.name, message });
+    const message = `${prefixOf(entry.doc.site)} ${entry.doc.name} 落后上游（${entry.behind.pinned} → ${entry.behind.latest}）`;
+    warnings.push({ code: "behind", site: entry.doc.site, name: entry.doc.name, message });
     warningLines.push(`警告：${message}`);
   }
 
   for (const entry of built) {
     if (entry.doc.status !== "override-stale" || entry.record === null) continue;
-    const message = `${entry.doc.name} 的覆盖层失配（${entry.record}），本次不投射、保留已部署版本`;
-    warnings.push({ code: "override-stale", site: "global", name: entry.doc.name, message });
+    const message = `${prefixOf(entry.doc.site)} ${entry.doc.name} 的覆盖层失配（${entry.record}），本次不投射、保留已部署版本`;
+    warnings.push({ code: "override-stale", site: entry.doc.site, name: entry.doc.name, message });
     warningLines.push(`警告：${message}`);
   }
 
-  const summary: Record<string, number> = {};
-  for (const word of LIFECYCLES) summary[word] = 0;
-  for (const skill of skills) summary[skill.status] = (summary[skill.status] ?? 0) + 1;
-  summary.orphans = anomalies.length;
+  for (const entry of broken) {
+    const candidates = entry.alias_candidates;
+    const message = `${prefixOf(project?.id ?? "")}${entry.name} 的引用失效（broken-ref）`
+      + (candidates.length === 0 ? "，没有别名候选" : `，别名候选：${candidates.join("、")}`);
+    warnings.push({ code: "broken-ref", site: project?.id ?? "global", name: entry.name, message });
+    warningLines.push(`警告：${message}`);
+  }
+
+  const summary = tally(skills, anomalies.length);
 
   const declinedDocuments: DeclinedDocument[] = project === null
     ? []
@@ -265,18 +314,14 @@ export function computeStatus(options: { cwd: string; home: string }): StatusRun
 
   const projects: ProjectDocument[] = [];
   if (project !== null) {
-    const requires = (manifest?.requires ?? []).map((entry) => ({
-      name: entry.name,
-      mode: entry.mode,
-      resolved: globalNames.has(entry.name),
-    }));
-    const broken = new Set(
-      requires.map((entry) => entry.name).filter((name) => !index.allNames.has(name)),
-    );
     projects.push({
       project: project.id,
-      requires,
-      broken_ref: [...broken].sort(),
+      requires: requires.map((entry) => ({
+        name: entry.name,
+        mode: entry.mode,
+        resolved: entry.resolved,
+      })),
+      broken_ref: broken,
       shadowed: shadowedNames,
     });
   }
@@ -313,13 +358,19 @@ export function computeStatus(options: { cwd: string; home: string }): StatusRun
     warningLines.push(`警告：${label}有 ${count} 个未纳管的技能（orphan）`);
   }
 
-  const human = [
-    `${global.label} ${global.deploy_dir}：${countsLine(summary)}`,
-    ...built.flatMap(skillLines),
-    ...(project === null
-      ? []
-      : [`${project.label} ${project.deploy_dir}：requires ${projects[0]?.requires.length ?? 0}，orphan ${orphanCounts.get(project.id) ?? 0}`]),
-  ].join("\n");
+  const globalSkills = globalBuilt.map((entry) => entry.doc);
+  const humanParts = [
+    `${global.label} ${global.deploy_dir}：${countsLine(tally(globalSkills, 0))}`,
+    ...globalBuilt.flatMap(skillLines),
+  ];
+  if (project !== null) {
+    humanParts.push(
+      `${project.label} ${project.deploy_dir}：requires ${requires.length}，orphan ${orphanCounts.get(project.id) ?? 0}`,
+      ...projectBuilt.flatMap(skillLines),
+      ...brokenBuilt.map((doc) => `  ${doc.name}  ${doc.status}`),
+    );
+  }
+  const human = humanParts.join("\n");
 
   return {
     doc,
@@ -331,18 +382,18 @@ export function computeStatus(options: { cwd: string; home: string }): StatusRun
 
 function buildSkillDocument(
   skill: RegistrySkill,
-  global: Site,
+  site: Site,
   state: ReturnType<typeof readState>,
   lock: ReturnType<typeof readLock>,
   overrides: Map<string, OverrideRecord>,
   upstream: UpstreamDocument | null,
 ): BuiltSkill {
   const entry = state?.skills[skill.name];
-  const deployedDir = join(global.deploy_dir, skill.name);
+  const deployedDir = join(site.deploy_dir, skill.name);
   const deployed = existsSync(join(deployedDir, "SKILL.md"));
 
   const record = overrides.get(skill.name);
-  const render = record !== undefined && overrideAppliesOn(record, GLOBAL_TARGET)
+  const render = record !== undefined && overrideAppliesOn(record, site.target ?? GLOBAL_TARGET)
     ? renderOverride(skill, record)
     : null;
 
@@ -403,6 +454,7 @@ function buildSkillDocument(
   return {
     doc: {
       name: skill.name,
+      site: site.id,
       scope: skill.scope,
       status,
       version: lockPack?.version ?? null,
@@ -421,6 +473,38 @@ function buildSkillDocument(
     note,
     behind,
   };
+}
+
+/** 引用失效：源不在中心仓里，项目里的旧副本照旧存在，状态词只报这一件事。 */
+function brokenSkillDocument(name: string, site: string): SkillDocument {
+  return {
+    name,
+    site,
+    scope: "unknown",
+    status: "broken-ref",
+    version: null,
+    upstream: null,
+    pinned: null,
+    held_ref: null,
+    override: null,
+    adopted: null,
+    shadows: null,
+    last_sync: null,
+    last_restore: null,
+    drift_files: [],
+  };
+}
+
+function tally(skills: readonly SkillDocument[], orphans: number): Record<string, number> {
+  const summary: Record<string, number> = {};
+  for (const word of LIFECYCLES) summary[word] = 0;
+  for (const skill of skills) summary[skill.status] = (summary[skill.status] ?? 0) + 1;
+  summary.orphans = orphans;
+  return summary;
+}
+
+function prefixOf(site: string): string {
+  return site === "global" || site === "" ? "全局站点的" : `项目 ${site} 的`;
 }
 
 /** fork 的基线记录是对象：commit 权威，ref 只供人读。 */
