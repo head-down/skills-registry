@@ -299,6 +299,25 @@ test("projects[] 四项齐全，declined 留在顶层不重复进项目视图", 
   assert.equal(skillRow(world, "grilling", "global")?.status, "clean");
 });
 
+test("local 技能本机独占：mode: project 引用拒绝投射到项目站点", (t) => {
+  const world = createWorld();
+  t.after(() => world.dispose());
+  writeConfig(world);
+
+  writeRegistrySkill(world, "local/secret", skillFiles("secret", { scope: "local", targets: ["codebuddy-global"] }));
+  writeProjectManifest(world, {
+    project: "mine",
+    requires: [{ name: "secret", mode: "project" }],
+    declined: [],
+  });
+
+  const result = world.run(["sync"], { cwd: world.project });
+  assert.equal(result.code, 1);
+  assert.match(result.stdout + result.stderr, /local 技能/);
+  assert.equal(existsSync(join(projectDeployDir(world), "secret")), false);
+  assert.ok(existsSync(join(globalDeployDir(world), "secret", "SKILL.md")), "全局站点照常同步 local 技能");
+});
+
 test("项目内 --dry-run 只出差异清单，不写任何站点", (t) => {
   const world = createWorld();
   t.after(() => world.dispose());
