@@ -10,9 +10,7 @@ import {
   writeProjectManifest,
   writeRegistrySkill,
 } from "./helpers/fixtures.js";
-import { createWorld, type World } from "./helpers/world.js";
-
-function writeSkill(world: World, dir: string, files: Record<string, string>): string {
+import { createWorld, type World } from "./helpers/world.js";function writeSkill(world: World, dir: string, files: Record<string, string>): string {
   const root = join(world.project, dir);
   mkdirSync(root, { recursive: true });
   for (const [relative, content] of Object.entries(files)) {
@@ -21,9 +19,7 @@ function writeSkill(world: World, dir: string, files: Record<string, string>): s
     writeFileSync(path, content);
   }
   return root;
-}
-
-function sourceSkill(world: World, name: string, body = "正文。\n"): string {
+}function sourceSkill(world: World, name: string, body = "正文。\n"): string {
   return writeSkill(world, name, {
     "SKILL.md": `---\nname: ${name}\ndescription: ${name} 的技能\n---\n\n${body}`,
     "notes.md": "补充说明。\n",
@@ -98,7 +94,7 @@ test("adopt 到 public：目录入库、元数据落盘、requires 改写、项�
   const dirs = snapshots(world);
   assert.equal(dirs.length, 1, `快照数量：${dirs.join(",")}`);
   assert.match(dirs[0] ?? "", /^adopt-alpha-\d{8}T\d{6}Z$/);
-  assert.equal(readFileSync(join(world.project, ".skills", "snapshots", dirs[0] ?? "", "SKILL.md"), "utf8"), original);
+  assert.equal(readFileSync(join(world.project, ".skills", "snapshots", dirs[0] ?? "", "SKILL.md"), "utf8"), original); 
 });
 
 test("没有 .skills.json 时创建，含 project 字段", (t) => {
@@ -282,4 +278,20 @@ test("提交失败时报「文件已落盘未提交」，不回滚工作区", (t
   assert.match(result.stderr, /未提交/);
   assert.ok(existsSync(join(world.registry, "public", "alpha", "SKILL.md")));
   assert.notEqual(registryStatus(world), "", "提交失败时改动应留在工作区");
+});
+
+test("--to projects/<n> 进项目 scope，skill.json 不记全局 targets", (t) => {
+  const world = createWorld();
+  t.after(() => world.dispose());
+  writeConfig(world);
+  sourceSkill(world, "alpha");
+
+  const result = world.run(["adopt", "alpha", "--to", "projects/mine"], { cwd: world.project });
+
+  assert.equal(result.code, 0, result.stderr);
+  assert.ok(existsSync(join(world.registry, "projects", "mine", "alpha", "SKILL.md")));
+  const meta = registryJson(world, "projects/mine/alpha/skill.json");
+  assert.equal(meta.scope, "project");
+  assert.equal(meta.targets, undefined);
+  assert.equal(lastCommit(world), `adopt: alpha from ${String(manifestOf(world).project)}`);
 });

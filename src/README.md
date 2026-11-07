@@ -189,7 +189,7 @@ stderr 加一条 `override-stale` 告警）；套用成功且部署内容等于 
   "path": "<部署目录>/<name>",
   "owner": "<pack>/<name> | null",
   "origin": { "type": "public|vendor|fork|local" }
-            | { "type": "override", "override": "overrides/<name>/override.json", "scope": "public|vendor" },
+            | { "type": "override", "override": "overrides/<name>/override.json" },
   "resolved_commit": "<中心仓 HEAD 的 7 位短 sha> | null",
   "deployed_at": "<ISO>",
   "deployed_files": ["SKILL.md"],

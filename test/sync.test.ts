@@ -18,6 +18,7 @@ import {
   globalDeployDir,
   globalMetaDir,
   hashMap,
+  readStatus,
   skillFiles,
   writeConfig,
   writeJson,
@@ -355,7 +356,6 @@ test("state 记双哈希与 origin：覆盖层与 fork 可区分", (t) => {
   assert.deepEqual(implement.origin, {
     type: "override",
     override: "overrides/implement/override.json",
-    scope: "vendor",
   });
   assert.equal(implement.owner, "matt-pocock/implement");
   assert.notDeepEqual(implement.source_sha256, implement.rendered_sha256, "双哈希必须不同");
@@ -440,4 +440,34 @@ test("覆盖层指向 fork 是配置错误：整轮拒绝，不采用任何一�
   assert.match(result.stderr, /覆盖层与 fork 只能存在一种/);
   assert.equal(existsSync(join(globalDeployDir(world), "tdd")), false, "冲突时不投射任何一方");
   assert.equal(existsSync(join(globalMetaDir(world), "state.json")), false, "配置错误不写 state");
+});
+
+test("blocked 与其它技能同轮：state 条目原样保留，不判 missing", (t) => {
+  const world = createWorld();
+  t.after(() => world.dispose());
+  writeConfig(world);
+
+  const guardedDir = writeRegistrySkill(
+    world,
+    "vendor/pack/guarded",
+    skillFiles("guarded", { scope: "vendor", targets: ["codebuddy-global"] }, "收尾用 /code-review 检查。\n"),
+  );
+  writeOverride(world, "guarded", {
+    edits: [{ file: "SKILL.md", find: "/code-review", replace: "/my-code-review" }],
+  });
+  assert.equal(world.run(["sync"]).code, 0);
+
+  const entryBefore = JSON.stringify(entryOf(world, "guarded"));
+  writeFileSync(join(guardedDir, "SKILL.md"), "---\nname: guarded\ndescription: guarded 测试技能\n---\n\n锚点被上游删掉了。\n");
+  writeRegistrySkill(world, "public/fresh", skillFiles("fresh"));
+
+  const result = world.run(["sync"]);
+  assert.equal(result.code, 1);
+  assert.ok(existsSync(join(globalDeployDir(world), "fresh", "SKILL.md")), "同轮的其它技能照常铺入");
+  assert.equal(JSON.stringify(entryOf(world, "guarded")), entryBefore, "blocked 的 state 条目不得被改写或清除");
+
+  assert.equal(world.run(["status"]).code, 0);
+  const doc = readStatus(world);
+  const guarded = (doc.skills as { name: string; status: string }[]).find((skill) => skill.name === "guarded");
+  assert.equal(guarded?.status, "override-stale", "state 记录还在，status 不得判 missing/drifted");
 });
