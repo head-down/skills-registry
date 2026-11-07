@@ -80,7 +80,7 @@ function forkAndDeploy(world: World): void {
   writeConfig(world);
   vendorDemo(world);
   assert.equal(world.run(["fork", "demo", "--as", "mine"]).code, 0);
-  assert.equal(world.run(["sync"]).code, 0);
+  assert.equal(world.run(["sync"], { env: world.env({ SKILLS_UPSTREAM_PROBE: "throw" }) }).code, 0);
 }
 
 test("collect 把部署目录的改动收回 fork，保留 skill.json，并形成一个 commit", (t) => {
@@ -114,7 +114,7 @@ test("collect 对引用技能报错（退出 1），不写 registry、不动部�
   t.after(() => world.dispose());
   writeConfig(world);
   vendorDemo(world);
-  assert.equal(world.run(["sync"]).code, 0);
+  assert.equal(world.run(["sync"], { env: world.env({ SKILLS_UPSTREAM_PROBE: "throw" }) }).code, 0);
   const before = commitCount(world);
   const edited = "---\nname: demo\ndescription: 演示技能\n---\n\n我顺手改了引用。\n";
   const deployedFile = join(globalDeployDir(world), "demo", "SKILL.md");
@@ -143,7 +143,7 @@ test("collect 在一次运行里收回多个 drifted 的 fork", (t) => {
   writeRegistrySkill(world, "forks/other@mine", skillFiles("other", { scope: "fork" }));
   commitAll(world, "feat: other fork");
   writeConfig(world, { active_forks: { demo: "mine", other: "mine" } });
-  assert.equal(world.run(["sync"]).code, 0);
+  assert.equal(world.run(["sync"], { env: world.env({ SKILLS_UPSTREAM_PROBE: "throw" }) }).code, 0);
 
   const before = commitCount(world);
   writeFileSync(join(globalDeployDir(world), "demo", "SKILL.md"), "---\nname: demo\ndescription: 演示技能\n---\n\n改一。\n");

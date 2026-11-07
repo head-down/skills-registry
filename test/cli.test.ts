@@ -115,6 +115,8 @@ test("已识别但未实现的命令以 1 退出，提示尚未实现且不打�
     "status",
     "sync",
     "dashboard",
+    "check",
+    "upgrade",
     "restore",
     "snapshots",
     "prune",

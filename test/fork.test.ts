@@ -152,7 +152,7 @@ test("fork 后 sync 用新内容，投的仍是原名 demo", (t) => {
     "---\nname: demo\ndescription: 演示技能\n---\n\n自有变体的正文。\n",
   );
 
-  const result = world.run(["sync"]);
+  const result = world.run(["sync"], { env: world.env({ SKILLS_UPSTREAM_PROBE: "throw" }) });
 
   assert.equal(result.code, 0, result.stderr);
   const deployed = readFileSync(join(globalDeployDir(world), "demo", "SKILL.md"), "utf8");
@@ -184,11 +184,11 @@ test("同一 name 的两个变体只投射 active_forks 选中的那份", (t) =>
   commitAll(world, "feat: two variants");
 
   writeConfig(world, { active_forks: { demo: "two" } });
-  assert.equal(world.run(["sync"]).code, 0);
+  assert.equal(world.run(["sync"], { env: world.env({ SKILLS_UPSTREAM_PROBE: "throw" }) }).code, 0);
   assert.match(readFileSync(join(globalDeployDir(world), "demo", "SKILL.md"), "utf8"), /变体二/);
 
   writeConfig(world, { active_forks: { demo: "one" } });
-  assert.equal(world.run(["sync"]).code, 0);
+  assert.equal(world.run(["sync"], { env: world.env({ SKILLS_UPSTREAM_PROBE: "throw" }) }).code, 0);
   const deployed = readFileSync(join(globalDeployDir(world), "demo", "SKILL.md"), "utf8");
   assert.match(deployed, /变体一/);
   assert.doesNotMatch(deployed, /变体二/);
@@ -233,7 +233,7 @@ test("覆盖层升格：内容取渲染版、override 目录消失、一个 comm
   assert.equal(lastCommit(world), "fork: demo@mine (from override)");
   assert.equal(registryStatus(world), "");
 
-  const sync = world.run(["sync"]);
+  const sync = world.run(["sync"], { env: world.env({ SKILLS_UPSTREAM_PROBE: "throw" }) });
   assert.equal(sync.code, 0, sync.stderr);
   const deployed = readFileSync(join(globalDeployDir(world), "demo", "SKILL.md"), "utf8");
   assert.match(deployed, /定制版/);

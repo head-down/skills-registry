@@ -1,5 +1,5 @@
 import { cpSync, existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
-import { basename, dirname, join, resolve, sep } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { CliError, UsageError } from "./errors.js";
 import { fullHeadSha, requireCleanRegistry, runGit, shortHeadSha } from "./git.js";
 import { readJsonFile, writeJsonFile } from "./json.js";
@@ -216,7 +216,7 @@ function buildSkillMeta(
   const locked = pack === null ? undefined : lock?.packs[pack];
   const ownerPack = source.owner === null ? null : (source.owner.split("/")[0] ?? null);
 
-  const commit = (pack === null ? null : lockCommitOf(registryRoot, pack)) ?? fullHeadSha(registryRoot);
+  const commit = locked?.resolved_commit ?? fullHeadSha(registryRoot);
   if (commit === null) throw new CliError(`无法取得 ${options.name} 的基线 commit：中心仓没有 HEAD`);
 
   return {
@@ -231,20 +231,6 @@ function buildSkillMeta(
     targets: options.project ? [] : [GLOBAL_TARGET],
     upstream: intent.upstream ?? pack ?? ownerPack,
   };
-}
-
-/** lock 里的完整 commit 是基线权威；readLock 只暴露人读字段，这里补读 resolved_commit。 */
-function lockCommitOf(registryRoot: string, pack: string): string | null {
-  const path = join(registryRoot, "lock.json");
-  if (!existsSync(path)) return null;
-  try {
-    const raw = readJsonFile<{ packs?: Record<string, { resolved_commit?: unknown }> }>(path);
-    const entry = raw.packs?.[pack];
-    const commit = entry?.resolved_commit;
-    return typeof commit === "string" && commit.length > 0 ? commit : null;
-  } catch {
-    return null;
-  }
 }
 
 function resolveProjectName(cwd: string): string {

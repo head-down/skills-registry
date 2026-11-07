@@ -76,6 +76,8 @@ export interface SyncOptions {
   home: string;
   dryRun: boolean;
   force: boolean;
+  /** upgrade 已经把上游检查做过了，不必再问一次网络。 */
+  skipProbe?: boolean;
   now?: Date;
 }
 
@@ -103,8 +105,10 @@ export function runSync(options: SyncOptions): SyncRun {
   const registryRoot = resolveRegistry(config.registry, options.home);
   const warnings: string[] = [];
 
-  const probeNote = tryProbe(registryRoot, site, options.dryRun);
-  if (probeNote !== null) warnings.push(probeNote);
+  if (options.skipProbe !== true) {
+    const probeNote = tryProbe(registryRoot, site, options.dryRun);
+    if (probeNote !== null) warnings.push(probeNote);
+  }
 
   const index = readRegistry(registryRoot, { activeForks: config.active_forks, project: null });
   const overrides = readOverrides(registryRoot);
@@ -394,7 +398,7 @@ function tryProbe(registryRoot: string, site: Site, dryRun: boolean): string | n
     probeUpstream({ registryRoot, site: site.id, dry_run: dryRun });
     return null;
   } catch {
-    return "上游检查跳过，按当前钉的版本继续";
+    return "上游检查跳过（网络失败），按当前钉的版本继续";
   }
 }
 
