@@ -107,6 +107,21 @@ test("--help 以 0 退出并列出全部命令与退出码", (t) => {
   assert.match(result.stdout, /退出码/);
 });
 
+test("帮助的命令块恰好是十三条，无重复、无多余", (t) => {
+  const world = createWorld();
+  t.after(() => world.dispose());
+
+  const result = world.run(["--help"]);
+
+  assert.equal(result.code, 0);
+  const block = result.stdout.split("命令：")[1]?.split("全局选项：")[0] ?? "";
+  const names = block
+    .split("\n")
+    .map((line) => line.trim().split(/\s+/)[0])
+    .filter((name): name is string => name !== undefined && name.length > 0);
+  assert.deepEqual(names, COMMAND_NAMES, "帮助里的动词必须与命令面逐一对应");
+});
+
 test("已识别但未实现的命令以 1 退出，提示尚未实现且不打印堆栈", (t) => {
   const world = createWorld();
   t.after(() => world.dispose());
