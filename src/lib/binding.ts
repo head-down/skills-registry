@@ -71,6 +71,19 @@ export function resolveRequires(
       continue;
     }
 
+    // local 是本机独占：只铺全局站点，不允许借引用拷进项目目录。
+    if (entry.mode === "project" && skill.scope === "local") {
+      out.push({
+        name: entry.name,
+        mode: entry.mode,
+        skill: null,
+        broken: true,
+        resolved: false,
+        reason: `${skill.name} 是 local 技能，本机独占，不投射到项目站点`,
+      });
+      continue;
+    }
+
     const target = entry.mode === "global" ? context.globalSite : context.projectSite;
     const state = entry.mode === "global" ? context.globalState : context.projectState;
     const resolved = deployedFromSource(skill, target, state);
