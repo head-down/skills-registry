@@ -237,6 +237,7 @@ function lstatOrNull(path: string): Stats | null {
   try {
     return lstatSync(path);
   } catch {
+    // 目标不存在时无需快照保护：直接换入即可。
     return null;
   }
 }

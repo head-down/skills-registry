@@ -16,7 +16,6 @@ import { readUpstream, runCheck, type UpstreamDocument, type UpstreamObservation
  */
 export interface UpstreamProbeContext {
   registryRoot: string | null;
-  site: string;
   dry_run: boolean;
 }
 
@@ -119,6 +118,7 @@ function readLine(): string {
     try {
       bytes = readSync(0, buffer, 0, buffer.length, null);
     } catch {
+      // stdin 被关掉就当读完：按默认项（仍用旧版）继续。
       break;
     }
     if (bytes <= 0) break;

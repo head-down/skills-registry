@@ -2,6 +2,7 @@ import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { CliError } from "./errors.js";
 import { readJsonFile } from "./json.js";
+import { compareKeys } from "./order.js";
 import { isDirectory } from "./sites.js";
 
 export type Scope = "public" | "vendor" | "fork" | "project" | "local";
@@ -206,7 +207,7 @@ function subdirectories(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true })
     .filter((entry) => entry.isDirectory())
     .map((entry) => entry.name)
-    .sort();
+    .sort(compareKeys);
 }
 
 /** 只有含 SKILL.md 的目录才是技能。 */

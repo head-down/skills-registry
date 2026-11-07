@@ -58,6 +58,11 @@ const INTERNAL_HOST = /\b[A-Za-z0-9][A-Za-z0-9.-]*\.(?:internal|intranet|corp|la
 const PRIVATE_IP = /\b(?:10\.\d{1,3}|192\.168|172\.(?:1[6-9]|2\d|3[01]))\.\d{1,3}\.\d{1,3}\b/u;
 const DESKTOP_HOST = /\bDESKTOP-[A-Z0-9]{5,}\b/u;
 
+/**
+ * 凭据形态粗筛：任一命中就拒收。覆盖 sk-/GitHub/Slack/AWS AccessKey/JWT，
+ * 以及 "api_key = xxx" 这类赋值。
+ * 正例：sk-abcdefghijklmnop1234（命中）；反例：sk-short（不足 16 位，不命中）。
+ */
 const SECRET_PATTERNS: ReadonlyArray<RegExp> = [
   /\bsk-[A-Za-z0-9_-]{16,}/u,
   /\b(?:ghp|gho|ghs|ghu)_[A-Za-z0-9]{20,}/u,
@@ -214,6 +219,7 @@ function collectFiles(root: string): string[] {
     try {
       entries = readdirSync(relative === "" ? root : join(root, relative), { withFileTypes: true });
     } catch {
+      // 读不到的目录跳过：机械门只报得出来的问题，不因一个坏目录整轮失败。
       return;
     }
     for (const entry of entries) {
@@ -242,6 +248,7 @@ function readText(path: string): string | null {
     if (buffer.includes(0)) return null;
     return buffer.toString("utf8");
   } catch {
+    // 读不到就按二进制处理：不参与文本规则，也不阻断。
     return null;
   }
 }

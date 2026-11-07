@@ -7,8 +7,11 @@ import { hashDirectory } from "./hash.js";
 import { readJsonFile, writeJsonFile } from "./json.js";
 import { formatViolation, lintSkillDirectory } from "./lint.js";
 import { readProjectManifest } from "./local-files.js";
-import { expandPath, findProjectRoot, isDirectory, loadConfig } from "./sites.js";
-import { createSnapshot } from "./snapshot.js";export interface AdoptOptions {
+import { resolveRegistryRoot } from "./registry-root.js";
+import { GLOBAL_TARGET, findProjectRoot, isDirectory } from "./sites.js";
+import { createSnapshot } from "./snapshot.js";
+
+export interface AdoptOptions {
   home: string;
   cwd: string;
   source: string;
@@ -19,7 +22,9 @@ import { createSnapshot } from "./snapshot.js";export interface AdoptOptions {
   upstream?: string;
   pinned?: string;
   why?: string;
-}export interface AdoptRun {
+}
+
+export interface AdoptRun {
   ok: boolean;
   doc: Record<string, unknown>;
   human: string;
@@ -44,6 +49,8 @@ interface Occurrence {
   slot: string | null;
 }
 
+// 技能名：字母或数字开头，其余只允许 . _ -。--as 改名与源目录名都过这道闸。
+// 正例：grilling、code-review、v2.0；反例：-foo（先导连字符）、a/b（带分隔符）。
 const SKILL_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]*$/u;
 
 export function runAdopt(options: AdoptOptions): AdoptRun {
@@ -158,7 +165,7 @@ export function runAdopt(options: AdoptOptions): AdoptRun {
         // 提交失败不回滚工作区：明确告诉人「文件已落盘未提交」。
         committed = true;
         throw new CliError(
-          `adopt ${name} 的文件已落盘未提交：${(commit.stderr || commit.stdout).trim()}。修复后重跑 adopt 幂等。`,      
+          `adopt ${name} 的文件已落盘未提交：${(commit.stderr || commit.stdout).trim()}。修复后重跑 adopt 幂等。`,
         );
       }
     }
@@ -225,14 +232,6 @@ function parseDestination(to: string, upstream?: string, pinned?: string): Desti
   throw new UsageError(`--to 只接受 public、projects/<name>、vendor/<pack>：${to}`);
 }
 
-function resolveRegistryRoot(home: string): string {
-  const config = loadConfig(home);
-  if (config.registry === null) {
-    throw new CliError(`本机配置没有登记中心仓：${config.path}`);
-  }
-  return expandPath(config.registry, home);
-}
-
 function manifestProjectName(projectRoot: string): string {
   const manifest = readProjectManifest(projectRoot);
   return manifest?.project ?? basename(projectRoot);
@@ -248,6 +247,7 @@ function adoptRecordMatches(targetDir: string, projectName: string): boolean {
     if (adopted === null || typeof adopted !== "object" || Array.isArray(adopted)) return false;
     return (adopted as Record<string, unknown>).from === projectName;
   } catch {
+    // 坏 skill.json 不能当作「续做」：宁可重新走完整采纳流程。
     return false;
   }
 }
@@ -335,7 +335,7 @@ function buildSkillMeta(existing: Record<string, unknown>, input: MetaInput): Re
   if (input.destination.scope === "project") {
     delete meta.targets;
   } else if (!Array.isArray(meta.targets) || meta.targets.length === 0) {
-    meta.targets = ["codebuddy-global"];
+    meta.targets = [GLOBAL_TARGET];
   }
 
   if (input.destination.scope === "vendor") {
@@ -445,6 +445,7 @@ function subdirectories(dir: string): string[] {
       .map((entry) => entry.name)
       .sort();
   } catch {
+    // 目录不可读时当作「这里没有技能」：冲突检测宁可漏报也不崩。
     return [];
   }
 }

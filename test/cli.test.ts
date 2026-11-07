@@ -122,34 +122,6 @@ test("帮助的命令块恰好是十三条，无重复、无多余", (t) => {
   assert.deepEqual(names, COMMAND_NAMES, "帮助里的动词必须与命令面逐一对应");
 });
 
-test("已识别但未实现的命令以 1 退出，提示尚未实现且不打印堆栈", (t) => {
-  const world = createWorld();
-  t.after(() => world.dispose());
-
-  const implemented = new Set([
-    "status",
-    "sync",
-    "dashboard",
-    "check",
-    "upgrade",
-    "restore",
-    "snapshots",
-    "prune",
-    "lint",
-    "adopt",
-    "unadopt",
-    "fork",
-    "collect",
-  ]);
-  for (const name of COMMAND_NAMES.filter((command) => !implemented.has(command))) {
-    const result = world.run([name]);
-    assert.equal(result.code, 1, `命令 ${name} 的退出码`);
-    assert.match(result.stderr, /尚未实现/, `命令 ${name} 的提示`);
-    assert.match(result.stderr, new RegExp(name));
-    assert.doesNotMatch(result.stderr, /\n\s+at\s/, `命令 ${name} 不得打印堆栈`);
-  }
-});
-
 test("测试唯一的入口是编译后的 dist/cli.js", () => {
   assert.ok(existsSync(CLI_PATH), "先运行 npm run build");
   assert.ok(CLI_PATH.split(sep).includes("dist"), CLI_PATH);

@@ -150,6 +150,7 @@ function isRealDirectory(path: string): boolean {
   try {
     return lstatSync(path).isDirectory();
   } catch {
+    // 盘点与动手之间目录可能被挪走：不存在就当作不可处置，跳过即可。
     return false;
   }
 }
