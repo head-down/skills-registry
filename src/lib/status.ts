@@ -1,5 +1,6 @@
 import { existsSync, readdirSync } from "node:fs";
 import { basename, join } from "node:path";
+import { CliError } from "./errors.js";
 import { diffHashes, hashDirectory } from "./hash.js";
 import {
   readAliases,
@@ -10,7 +11,14 @@ import {
   type SnapshotRecord,
 } from "./local-files.js";
 import { GLOBAL_TARGET, expandPath, findProjectRoot, globalSite, isDirectory, loadConfig, projectSite, type Site } from "./sites.js";
-import { readRegistry, targetsGlobal, type RegistrySkill } from "./registry.js";
+import { readRegistry, targetsGlobal, type RegistryIndex, type RegistrySkill } from "./registry.js";
+import {
+  overrideAppliesOn,
+  readOverrides,
+  renderOverride,
+  type OverrideDiagnostic,
+  type OverrideRecord,
+} from "./override.js";
 import { buildInfo } from "../version.js";
 
 export type Lifecycle =
@@ -97,6 +105,13 @@ export interface StatusDocument {
   projects: ProjectDocument[];
 }
 
+interface BuiltSkill {
+  doc: SkillDocument;
+  /** 覆盖层记录路径；没有覆盖层时为 null。 */
+  record: string | null;
+  diagnostics: OverrideDiagnostic[];
+}
+
 export interface StatusRun {
   doc: StatusDocument;
   /** 人类可读摘要，不含首行版本号。 */
@@ -122,6 +137,8 @@ export function computeStatus(options: { cwd: string; home: string }): StatusRun
     activeForks: config.active_forks,
     project: projectName,
   });
+  const overrides = readOverrides(registryRoot);
+  assertOverrideScopes(index, overrides);
   const lock = readLock(registryRoot);
   const aliases = readAliases(registryRoot);
 
@@ -201,7 +218,7 @@ export function computeStatus(options: { cwd: string; home: string }): StatusRun
     warningLines.push(`警告：${message}`);
   }
 
-  const skills: SkillDocument[] = [];
+  const built: BuiltSkill[] = [];
   const zombieNames = new Set(
     anomalies.filter((entry) => entry.kind === "zombie").map((entry) => entry.name),
   );
@@ -209,7 +226,15 @@ export function computeStatus(options: { cwd: string; home: string }): StatusRun
     if (shadowedSet.has(name) || zombieNames.has(name)) continue;
     const skill = index.byName.get(name);
     if (skill === undefined) continue;
-    skills.push(buildSkillDocument(skill, global, globalState, lock, registryRoot));
+    built.push(buildSkillDocument(skill, global, globalState, lock, overrides));
+  }
+  const skills = built.map((entry) => entry.doc);
+
+  for (const entry of built) {
+    if (entry.doc.status !== "override-stale" || entry.record === null) continue;
+    const message = `${entry.doc.name} 的覆盖层失配（${entry.record}），本次不投射、保留已部署版本`;
+    warnings.push({ code: "override-stale", site: "global", name: entry.doc.name, message });
+    warningLines.push(`警告：${message}`);
   }
 
   const summary: Record<string, number> = {};
@@ -275,7 +300,7 @@ export function computeStatus(options: { cwd: string; home: string }): StatusRun
 
   const human = [
     `${global.label} ${global.deploy_dir}：${countsLine(summary)}`,
-    ...skills.map((skill) => `  ${skill.name}  ${skill.status}`),
+    ...built.flatMap(skillLines),
     ...(project === null
       ? []
       : [`${project.label} ${project.deploy_dir}：requires ${projects[0]?.requires.length ?? 0}，orphan ${orphanCounts.get(project.id) ?? 0}`]),
@@ -294,46 +319,119 @@ function buildSkillDocument(
   global: Site,
   state: ReturnType<typeof readState>,
   lock: ReturnType<typeof readLock>,
-  registryRoot: string | null,
-): SkillDocument {
+  overrides: Map<string, OverrideRecord>,
+): BuiltSkill {
   const entry = state?.skills[skill.name];
   const deployedDir = join(global.deploy_dir, skill.name);
   const deployed = existsSync(join(deployedDir, "SKILL.md"));
+
+  const record = overrides.get(skill.name);
+  const render = record !== undefined && overrideAppliesOn(record, GLOBAL_TARGET)
+    ? renderOverride(skill, record)
+    : null;
 
   // state 是部署事实的唯一权威：没有记录就视为未部署，内容碰巧一样也不算 clean。
   let status: Lifecycle = "missing";
   let driftFiles: string[] = [];
   if (deployed && entry !== undefined) {
     const recorded = entry.rendered_sha256;
+    // 无覆盖层时渲染内容就是源内容；有覆盖层时用渲染结果做兜底，避免把定制当成 drift。
     const expected = recorded !== undefined && Object.keys(recorded).length > 0
       ? recorded
-      : hashDirectory(skill.dir);
+      : render !== null && render.ok
+        ? render.rendered_sha256
+        : hashDirectory(skill.dir);
     driftFiles = diffHashes(expected, hashDirectory(deployedDir));
     status = driftFiles.length === 0 ? "clean" : "drifted";
   }
 
+  const diagnostics: OverrideDiagnostic[] = [];
+  if (render !== null && !render.ok) {
+    // 失配是阻断信号：不产出渲染内容、不判 clean，保留上一个已部署版本。
+    status = "override-stale";
+    driftFiles = [];
+    diagnostics.push(...render.diagnostics);
+  } else if (render !== null && render.ok && deployed && entry !== undefined) {
+    if (sameHashes(render.rendered_sha256, hashDirectory(deployedDir))) {
+      status = "overridden";
+      driftFiles = [];
+    }
+  }
+
   const pack = skill.pack ?? skill.intent.upstream ?? null;
   const lockPack = pack === null ? undefined : lock?.packs[pack];
-  const overridePath = registryRoot !== null
-    && existsSync(join(registryRoot, "overrides", skill.name, "override.json"))
-    ? `overrides/${skill.name}/override.json`
-    : null;
 
   return {
-    name: skill.name,
-    scope: skill.scope,
-    status,
-    version: lockPack?.version ?? null,
-    upstream: skill.intent.upstream ?? skill.pack,
-    pinned: lockPack?.resolved_ref ?? skill.intent.pinned ?? null,
-    held_ref: lockPack?.hold?.ref ?? null,
-    override: overridePath,
-    adopted: skill.intent.adopted ?? null,
-    shadows: skill.intent.shadows ?? null,
-    last_sync: entry?.deployed_at ?? null,
-    last_restore: entry?.last_restore ?? null,
-    drift_files: driftFiles,
+    doc: {
+      name: skill.name,
+      scope: skill.scope,
+      status,
+      version: lockPack?.version ?? null,
+      upstream: skill.intent.upstream ?? skill.pack,
+      pinned: lockPack?.resolved_ref ?? skill.intent.pinned ?? null,
+      held_ref: lockPack?.hold?.ref ?? null,
+      override: record?.path ?? null,
+      adopted: skill.intent.adopted ?? null,
+      shadows: skill.intent.shadows ?? null,
+      last_sync: entry?.deployed_at ?? null,
+      last_restore: entry?.last_restore ?? null,
+      drift_files: driftFiles,
+    },
+    record: record?.path ?? null,
+    diagnostics,
   };
+}
+
+function sameHashes(left: Record<string, string>, right: Record<string, string>): boolean {
+  const names = new Set([...Object.keys(left), ...Object.keys(right)]);
+  for (const name of names) {
+    if (left[name] !== right[name]) return false;
+  }
+  return true;
+}
+
+/** 覆盖层失配的诊断：给文件名、行号与关键子串，人据此决定 re-anchor / drop / fork。 */
+function skillLines(entry: BuiltSkill): string[] {
+  const lines = [`  ${entry.doc.name}  ${entry.doc.status}`];
+  if (entry.diagnostics.length === 0) return lines;
+
+  lines.push(`    覆盖层 ${entry.record ?? ""} 失配：该技能本次不投射，保留已部署版本`);
+  for (const diagnostic of entry.diagnostics) {
+    lines.push(`    ${diagnostic.message}`);
+    for (const hit of diagnostic.hits) {
+      lines.push(`      ${diagnostic.file}:${hit.line}`);
+      for (const context of hit.context) lines.push(`        ${context}`);
+    }
+  }
+  return lines;
+}
+
+/** 覆盖层只对只读 scope 生效；fork 与覆盖层互斥，同时存在是硬错，不猜优先级。 */
+function assertOverrideScopes(index: RegistryIndex, overrides: Map<string, OverrideRecord>): void {
+  for (const [name, record] of overrides) {
+    const forks = index.skills.filter((skill) => skill.scope === "fork" && skill.name === name);
+    if (forks.length > 0) {
+      const variants = forks.map((skill) => `forks/${skill.name}@${skill.variant ?? ""}`).join("、");
+      throw new CliError(
+        `${record.path} 与 ${variants} 同名：同一技能上覆盖层与 fork 只能存在一种，请删除其一`,
+      );
+    }
+
+    const resolved = index.byName.get(name);
+    if (resolved !== undefined) {
+      if (resolved.scope !== "public" && resolved.scope !== "vendor") {
+        throw new CliError(`${record.path} 指向 ${resolved.scope} 技能 ${name}：覆盖层只对 public / vendor 生效`);
+      }
+      continue;
+    }
+
+    const project = index.skills.find((skill) => skill.scope === "project" && skill.name === name);
+    if (project !== undefined) {
+      throw new CliError(
+        `${record.path} 指向项目 ${project.project ?? ""} 的技能 ${name}：覆盖层只对 public / vendor 生效`,
+      );
+    }
+  }
 }
 
 function scanSkillNames(deployDir: string): Set<string> {
@@ -347,9 +445,9 @@ function scanSkillNames(deployDir: string): Set<string> {
 }
 
 function countsLine(summary: Record<string, number>): string {
-  const parts = ["clean", "drifted", "missing"]
-    .map((word) => `${word} ${summary[word] ?? 0}`);
-  return parts.join("，");
+  const base = ["clean", "drifted", "missing"];
+  const words = [...base, ...LIFECYCLES.filter((word) => !base.includes(word) && (summary[word] ?? 0) > 0)];
+  return words.map((word) => `${word} ${summary[word] ?? 0}`).join("，");
 }
 
 function sortAnomalies(entries: OrphanDocument[]): OrphanDocument[] {
