@@ -4,6 +4,8 @@
 # 同步器
 node_modules/
 dist/
+.test-dist/
+src/generated/
 
 # 本地状态
 .skills/
