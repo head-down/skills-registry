@@ -8,6 +8,7 @@ import { command as restoreCommand } from "./restore.js";
 import { command as snapshotsCommand } from "./snapshots.js";
 import { command as statusCommand } from "./status.js";
 import { command as syncCommand } from "./sync.js";
+import { command as unadoptCommand } from "./unadopt.js";
 import { command as upgradeCommand } from "./upgrade.js";
 import type { Command } from "./types.js";
 
@@ -22,7 +23,7 @@ export const COMMANDS: readonly Command[] = [
   dashboardCommand,
   lintCommand,
   adoptCommand,
-  placeholderCommand("unadopt", "撤销一次采纳", "T08"),
+  unadoptCommand,
   placeholderCommand("fork", "生成自有变体", "T09"),
   placeholderCommand("collect", "把部署目录的改动收回中心仓", "T09"),
   upgradeCommand,
