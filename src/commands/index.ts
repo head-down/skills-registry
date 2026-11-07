@@ -1,5 +1,6 @@
 import { command as dashboardCommand } from "./dashboard.js";
 import { placeholderCommand } from "./placeholder.js";
+import { command as pruneCommand } from "./prune.js";
 import { command as restoreCommand } from "./restore.js";
 import { command as snapshotsCommand } from "./snapshots.js";
 import { command as statusCommand } from "./status.js";
@@ -23,5 +24,5 @@ export const COMMANDS: readonly Command[] = [
   placeholderCommand("upgrade", "升级或回滚上游到指定 ref", "T05"),
   restoreCommand,
   snapshotsCommand,
-  placeholderCommand("prune", "把站点上不该存在的技能移入回收区", "T11"),
+  pruneCommand,
 ];

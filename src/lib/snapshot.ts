@@ -37,6 +37,22 @@ export function snapshotDir(metaDir: string, reason: string, name: string, ts: s
   return join(metaDir, "snapshots", `${reason}-${name}-${ts}`);
 }
 
+/**
+ * 整树快照：站点上全部技能目录一份拷贝，命名 `prune-<ts>`（没有 name）。
+ * 时间戳由调用方选好，保证同一个 ts 同时用于整树快照与回收区批次。
+ */
+export function createTreeSnapshot(
+  metaDir: string,
+  reason: string,
+  ts: string,
+  sourceDir: string,
+): string {
+  const target = join(metaDir, "snapshots", `${reason}-${ts}`);
+  mkdirSync(join(metaDir, "snapshots"), { recursive: true });
+  cpSync(sourceDir, target, { recursive: true });
+  return `${reason}-${ts}`;
+}
+
 /** 整目录拷贝一份快照；不做 diff，技能目录本身很小。 */
 export function createSnapshot(
   metaDir: string,
