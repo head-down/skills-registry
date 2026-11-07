@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import {
@@ -275,4 +275,35 @@ test("覆盖层记录不是合法 JSON：明确报错退出 1", (t) => {
 
   assert.equal(result.code, 1);
   assert.match(result.stderr, /overrides\/broken\/override\.json/);
+});
+
+test("覆盖层只改写命中的文件：二进制附件按原字节投射", (t) => {
+  const world = createWorld();
+  t.after(() => world.dispose());
+  writeConfig(world);
+
+  const source = skillFiles("binskill", { scope: "public", targets: ["codebuddy-global"] }, `${ANCHOR}\n`);
+  const dir = writeRegistrySkill(world, "public/binskill", source);
+  // 单字节 0xff / 0xfe 不是合法 UTF-8：任何「读成字符串再写回」都会改写它。
+  const binary = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0xff, 0xfe, 0x80]);
+  mkdirSync(join(dir, "assets"), { recursive: true });
+  writeFileSync(join(dir, "assets", "logo.png"), binary);
+
+  writeOverride(world, "binskill", {
+    edits: [{ file: "SKILL.md", find: "/code-review", replace: "/my-code-review" }],
+  });
+
+  const sync = world.run(["sync"]);
+  assert.equal(sync.code, 0, sync.stderr);
+  const deployed = join(globalDeployDir(world), "binskill", "assets", "logo.png");
+  assert.deepEqual(readFileSync(deployed), binary, "二进制附件必须逐字节不变");
+  assert.match(
+    readFileSync(join(globalDeployDir(world), "binskill", "SKILL.md"), "utf8"),
+    /\/my-code-review/,
+    "命中的文本文件照常改写",
+  );
+
+  const status = world.run(["status"]);
+  assert.equal(status.code, 0, status.stderr);
+  assert.equal(skillEntry(readStatus(world), "binskill")?.status, "overridden");
 });

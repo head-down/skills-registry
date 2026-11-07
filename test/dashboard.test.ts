@@ -254,3 +254,45 @@ test("dashboard 按 (name, site) 去重：同名技能在全局与项目各列�
   assert.match(board.html, /<td>global<\/td><td>vendor<\/td>/, "site 列在 scope 之前");
   assert.match(board.html, /<td>unknown<\/td>/, "broken-ref 的 scope 原样渲染");
 });
+
+test("dashboard 接受全局 --json：退出 0 且 stdout 不混入人类文案", (t) => {
+  const world = createWorld();
+  t.after(() => world.dispose());
+  writeContract(world);
+  const output = join(world.root, "board.html");
+
+  const result = world.run(["dashboard", "-o", output, "--json"]);
+
+  assert.equal(result.code, 0, result.stderr);
+  assert.equal(result.stdout.trim(), "", "看板没有 JSON 产出时 stdout 必须留空");
+  assert.doesNotMatch(result.stdout, /看板已生成/);
+  assert.match(result.stderr, /看板已生成/);
+  assert.ok(existsSync(output), "看板文件照常落盘");
+});
+
+test("dashboard 告警按站点匹配：同名跨站点的文案不串", (t) => {
+  const world = createWorld();
+  t.after(() => world.dispose());
+
+  const doc = contractDoc();
+  doc.orphans = [
+    { name: "caveman", site: "global", kind: "zombie" },
+    { name: "caveman", site: "mine", kind: "zombie" },
+  ];
+  doc.warnings = [
+    { code: "zombie", site: "global", name: "caveman", message: "全局站点的 caveman 已被标记删除" },
+    { code: "zombie", site: "mine", name: "caveman", message: "项目 mine 的 caveman 已被标记删除" },
+  ];
+
+  const board = render(world, doc);
+
+  assert.equal(board.code, 0, board.stderr);
+  const block = board.html.slice(board.html.indexOf('id="warnings"'));
+  assert.match(block, /全局站点的 caveman 已被标记删除/);
+  assert.match(block, /项目 mine 的 caveman 已被标记删除/);
+  assert.equal(
+    (block.match(/全局站点的 caveman 已被标记删除/g) ?? []).length,
+    1,
+    "全局那条不能同时出现在项目行上",
+  );
+});

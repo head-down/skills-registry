@@ -1,5 +1,6 @@
 import { cpSync, existsSync, mkdirSync, readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
+import { CliError } from "./errors.js";
 import { readSnapshots, type SnapshotRecord } from "./local-files.js";
 
 /** 每个 (站点, 技能) 保留的最近快照份数。 */
@@ -30,7 +31,7 @@ export function uniqueSnapshotTimestamp(
     const ts = compactTimestamp(new Date(now.getTime() + offset * 1000));
     if (!existsSync(snapshotDir(metaDir, reason, name, ts))) return ts;
   }
-  throw new Error(`无法为 ${name} 找到可用的快照时间戳`);
+  throw new CliError(`无法为 ${name} 找到可用的快照时间戳（同一秒内快照过多）`);
 }
 
 export function snapshotDir(metaDir: string, reason: string, name: string, ts: string): string {

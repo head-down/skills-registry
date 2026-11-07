@@ -1,9 +1,11 @@
 import {
   mkdirSync,
   readFileSync,
+  renameSync,
   writeFileSync,
 } from "node:fs";
 import { dirname } from "node:path";
+import { CliError } from "./errors.js";
 
 /**
  * 统一 JSON 读写约定（后续所有写盘一律复用）：
@@ -35,11 +37,17 @@ export function readJsonFile<T = unknown>(path: string): T {
   try {
     return JSON.parse(text) as T;
   } catch (error) {
-    throw new Error(`${path} 不是合法 JSON：${(error as Error).message}`);
+    throw new CliError(`${path} 不是合法 JSON：${(error as Error).message}`);
   }
 }
 
+/**
+ * 写盘走「临时文件 + rename」：读者要么看到旧文件、要么看到完整的新文件，
+ * 不会读到写了一半的 JSON。status 之后的各命令都依赖这一点。
+ */
 export function writeJsonFile(path: string, value: unknown): void {
   mkdirSync(dirname(path), { recursive: true });
-  writeFileSync(path, stringifyJson(value));
+  const tmp = `${path}.tmp-${process.pid}`;
+  writeFileSync(tmp, stringifyJson(value));
+  renameSync(tmp, path);
 }

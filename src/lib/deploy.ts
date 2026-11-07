@@ -1,14 +1,17 @@
-import { cpSync, existsSync, lstatSync, mkdirSync, renameSync, rmSync, writeFileSync, type Stats } from "node:fs";
+import { cpSync, existsSync, lstatSync, mkdirSync, rmSync, writeFileSync, type Stats } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { brokenRefs, resolveRequires, type BrokenRef } from "./binding.js";
 import { CliError } from "./errors.js";
+import { replaceDirectory } from "./fs-move.js";
 import { shortHeadSha } from "./git.js";
 import { diffHashes, hashDirectory } from "./hash.js";
-import { stringifyJson, writeJsonFile } from "./json.js";
+import { stringifyJson } from "./json.js";
+import { compareKeys } from "./order.js";
 import {
   readAliases,
   readProjectManifest,
   readState,
+  writeStateFile,
   type ProjectManifest,
   type SiteState,
   type StateSkill,
@@ -118,8 +121,8 @@ export interface SkillPlan {
   origin: SkillOrigin;
   sourceSha: Record<string, string>;
   renderedSha: Record<string, string>;
-  /** 覆盖层渲染结果；无覆盖层时为 null，表示直接复制源目录。 */
-  rendered: Record<string, string> | null;
+  /** 覆盖层渲染结果（相对路径 → 字节）；无覆盖层时为 null，表示直接复制源目录。 */
+  rendered: Map<string, Buffer> | null;
 }
 
 const READ_ONLY_SCOPES: readonly Scope[] = ["public", "vendor"];
@@ -136,7 +139,7 @@ export function runSync(options: SyncOptions): SyncRun {
   const warnings: string[] = [];
 
   if (options.skipProbe !== true) {
-    const probeNote = tryProbe(registryRoot, site, options.dryRun);
+    const probeNote = tryProbe(registryRoot, options.dryRun);
     if (probeNote !== null) warnings.push(probeNote);
   }
 
@@ -150,7 +153,7 @@ export function runSync(options: SyncOptions): SyncRun {
   const resolvedCommit = shortHeadSha(registryRoot);
   const plans = [...index.byName.values()]
     .filter((skill) => targetsGlobal(skill, GLOBAL_TARGET))
-    .sort((left, right) => left.name.localeCompare(right.name))
+    .sort((left, right) => compareKeys(left.name, right.name))
     .map((skill) => planSkill(skill, site, GLOBAL_TARGET, overrides, state, options.force));
 
   const outcomes: SyncOutcome[] = [];
@@ -237,7 +240,7 @@ export function runSync(options: SyncOptions): SyncRun {
       last_clean_sync: lastCleanSync,
       skills: nextSkills,
     };
-    writeStateFile(site, next);
+    writeStateFile(site.meta_dir, next);
   }
 
   const summary: Record<string, number> = summarize(outcomes);
@@ -397,8 +400,12 @@ export function deploySkill(
       snapshot = createSnapshot(site.meta_dir, "deploy", plan.skill.name, target, now);
     }
     mkdirSync(site.deploy_dir, { recursive: true });
-    rmSync(target, { recursive: true, force: true });
-    renameSync(tmp, target);
+    // 换入失败会先删目标：把刚落好的快照交给助手回滚，站点不会停在「部署没了」。
+    replaceDirectory({
+      tmp,
+      target,
+      rollbackSource: snapshot === null ? null : join(site.meta_dir, "snapshots", snapshot),
+    });
   } catch (error) {
     rmSync(tmp, { recursive: true, force: true });
     throw error;
@@ -411,11 +418,11 @@ export function deploySkill(
   };
 }
 
-function writeRendered(root: string, files: Record<string, string>): void {
-  for (const [relative, content] of Object.entries(files)) {
+function writeRendered(root: string, files: Map<string, Buffer>): void {
+  for (const [relative, bytes] of files) {
     const target = join(root, relative);
     mkdirSync(dirname(target), { recursive: true });
-    writeFileSync(target, content);
+    writeFileSync(target, bytes);
   }
 }
 
@@ -479,11 +486,12 @@ function resolveRegistry(configured: string | null, home: string): string {
   return root;
 }
 
-function tryProbe(registryRoot: string, site: Site, dryRun: boolean): string | null {
+function tryProbe(registryRoot: string, dryRun: boolean): string | null {
   try {
-    probeUpstream({ registryRoot, site: site.id, dry_run: dryRun });
+    probeUpstream({ registryRoot, dry_run: dryRun });
     return null;
   } catch {
+    // 网络不可达只降级成一句提示，同步继续按当前钉的版本投射。
     return "上游检查跳过（网络失败），按当前钉的版本继续";
   }
 }
@@ -517,17 +525,13 @@ function lstatOrNull(path: string): Stats | null {
   try {
     return lstatSync(path);
   } catch {
+    // 路径不存在就是「没有目标」：后续按 missing 处理，不是错误。
     return null;
   }
 }
 
 function compact(date: Date): string {
   return date.toISOString().replace(/[-:]/g, "").replace(/\.\d{3}Z$/, "Z");
-}
-
-export function writeStateFile(site: Site, state: SiteState): void {
-  // 走 lib/json 的写盘约定：键排序、两空格、末尾换行、无 CRLF。
-  writeJsonFile(join(site.meta_dir, "state.json"), state);
 }
 
 interface ProjectSyncOptions {
@@ -630,7 +634,7 @@ function runProjectSync(options: ProjectSyncOptions): ProjectSyncRun {
     work.push(skill);
   };
   // 项目自有技能永远归它自己：冲突时只拒绝那条引用，不回退到「谁后投谁赢」。
-  for (const skill of [...index.projectSkills.values()].sort((left, right) => left.name.localeCompare(right.name))) {
+  for (const skill of [...index.projectSkills.values()].sort((left, right) => compareKeys(left.name, right.name))) {
     add(skill);
   }
   for (const entry of requires) {
@@ -727,7 +731,7 @@ function runProjectSync(options: ProjectSyncOptions): ProjectSyncRun {
   }
 
   if (!options.dryRun && stateDirty) {
-    writeStateFile(site, {
+    writeStateFile(site.meta_dir, {
       schema_version: state?.schema_version ?? 1,
       site: site.id,
       last_clean_sync: lastCleanSync,

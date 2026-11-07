@@ -6,9 +6,9 @@ import { readJsonFile, writeJsonFile } from "./json.js";
 import { readLock, readProjectManifest, readState } from "./local-files.js";
 import { readOverrides, renderOverride, type OverrideRecord } from "./override.js";
 import { readRegistry, type RegistrySkill } from "./registry.js";
+import { resolveRegistryRoot, skipGit } from "./registry-root.js";
 import {
   GLOBAL_TARGET,
-  expandPath,
   findProjectRoot,
   globalSite,
   isDirectory,
@@ -31,6 +31,8 @@ export interface ForkRun {
   warnings: string[];
 }
 
+// 技能名与变体名：字母或数字开头，其余只允许 . _ -。
+// 正例：grilling、code-review、v2.0；反例：-foo（先导连字符会被当成选项）、a/b（带分隔符）。
 const SKILL_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]*$/u;
 
 /** 技能的当前来源：中心仓里的 public / vendor 目录，或全局站点上的已部署内容。 */
@@ -50,7 +52,7 @@ interface ForkSource {
  */
 export function runFork(options: ForkOptions): ForkRun {
   const config = loadConfig(options.home);
-  const registryRoot = resolveRegistryRoot(config.registry, options.home);
+  const registryRoot = resolveRegistryRoot(options.home);
   requireCleanRegistry(registryRoot);
 
   const name = options.name;
@@ -86,10 +88,10 @@ export function runFork(options: ForkOptions): ForkRun {
       cpSync(source.dir, targetDir, { recursive: true, filter: skipGit });
     } else {
       mkdirSync(targetDir, { recursive: true });
-      for (const [relative, content] of Object.entries(rendered)) {
+      for (const [relative, bytes] of rendered) {
         const path = join(targetDir, ...relative.split("/"));
         mkdirSync(dirname(path), { recursive: true });
-        writeFileSync(path, content);
+        writeFileSync(path, bytes);
       }
     }
     writeJsonFile(join(targetDir, "skill.json"), meta);
@@ -115,7 +117,8 @@ export function runFork(options: ForkOptions): ForkRun {
   );
   if (commit.status !== 0) {
     throw new CliError(
-      `fork ${relative} 的文件已落盘未提交：${(commit.stderr || commit.stdout).trim()}。修复后重跑 fork 幂等。`,
+      `${relative} 的文件已落盘但未提交：${(commit.stderr || commit.stdout).trim()}。`
+      + `git 状态修好后先删掉 ${relative}，再重跑 fork（已存在的目录不会被覆盖）。`,
     );
   }
   const sha = shortHeadSha(registryRoot);
@@ -139,13 +142,6 @@ export function runFork(options: ForkOptions): ForkRun {
       from_override: record !== undefined,
     },
   };
-}
-
-function resolveRegistryRoot(configured: string | null, home: string): string {
-  if (configured === null) {
-    throw new CliError(`本机配置没有登记中心仓：${join(home, ".codebuddy", ".skills", "config.json")}`);
-  }
-  return expandPath(configured, home);
 }
 
 function resolveSource(
@@ -186,7 +182,7 @@ function renderForFork(
   source: ForkSource,
   recordPath: string,
   record: OverrideRecord,
-): Record<string, string> {
+): Map<string, Buffer> {
   if (source.skill === null) {
     throw new CliError(`${recordPath} 指向的技能不在中心仓，无法升格为 fork`);
   }
@@ -249,8 +245,4 @@ function activateFork(configPath: string, name: string, variant: string): void {
     : {};
   active[name] = variant;
   writeJsonFile(configPath, { ...raw, active_forks: active });
-}
-
-function skipGit(path: string): boolean {
-  return !path.split(/[\\/]/u).includes(".git");
 }

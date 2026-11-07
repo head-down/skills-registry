@@ -1,6 +1,7 @@
-import { cpSync, existsSync, lstatSync, mkdirSync, readdirSync, renameSync, rmSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readdirSync, rmSync } from "node:fs";
 import { basename, join } from "node:path";
 import { CliError } from "./errors.js";
+import { moveDirectory } from "./fs-move.js";
 import { readProjectManifest } from "./local-files.js";
 import {
   findProjectRoot,
@@ -150,17 +151,7 @@ function isRealDirectory(path: string): boolean {
   try {
     return lstatSync(path).isDirectory();
   } catch {
+    // 盘点与动手之间目录可能被挪走：不存在就当作不可处置，跳过即可。
     return false;
-  }
-}
-
-/** 同盘用 rename；跨盘（自定义站点目录）退回复制再删除。 */
-function moveDirectory(from: string, to: string): void {
-  try {
-    renameSync(from, to);
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "EXDEV") throw error;
-    cpSync(from, to, { recursive: true });
-    rmSync(from, { recursive: true, force: true });
   }
 }

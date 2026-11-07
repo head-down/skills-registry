@@ -54,6 +54,7 @@ function askYesNo(question: string): boolean {
     try {
       read = readSync(0, buffer, 0, 1, null);
     } catch {
+      // 读不到 stdin 一律当作「非交互」，按拒绝处理，绝不猜用户意图。
       return false;
     }
     if (read === 0) break;

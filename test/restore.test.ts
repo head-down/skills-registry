@@ -187,3 +187,46 @@ test("restore 用法错误退出 2", (t) => {
   assert.equal(world.run(["restore", "a", "b"]).code, 2);
   assert.equal(world.run(["restore", "fresh", "--bogus"]).code, 2);
 });
+
+test("换入失败时不丢部署内容、不写 last_restore", (t) => {
+  const world = createWorld();
+  t.after(() => world.dispose());
+  writeConfig(world);
+
+  writeRegistrySkill(world, "public/fresh", skillFiles("fresh", undefined, "第一版。\n"));
+  assert.equal(world.run(["sync"]).code, 0);
+  writeRegistrySkill(world, "public/fresh", skillFiles("fresh", undefined, "第二版。\n"));
+  assert.equal(world.run(["sync"]).code, 0);
+
+  const before = entryOf(world, "fresh");
+  const textBefore = deployedText(world, "fresh");
+
+  // 用旧名注入：两个变量名都得认（团队文档里两种写法都出现过）。
+  const result = world.run(["restore", "fresh"], { env: world.env({ SKILLS_TEST_FAIL_RENAME: "EACCES" }) });
+
+  assert.equal(result.code, 1, result.stdout);
+  assert.match(result.stderr, /换入 .* 失败/);
+  assert.match(result.stderr, /已从快照 .* 恢复原部署/);
+  assert.doesNotMatch(result.stderr, /内部错误/);
+  assert.equal(deployedText(world, "fresh"), textBefore, "部署内容必须原样回来");
+  assert.equal(entryOf(world, "fresh").last_restore, before.last_restore, "失败不得写 last_restore");
+  assert.equal(entryOf(world, "fresh").last_restore, null);
+});
+
+test("跨盘换入（EXDEV）退回复制，restore 照常成功", (t) => {
+  const world = createWorld();
+  t.after(() => world.dispose());
+  writeConfig(world);
+
+  const v1 = skillFiles("fresh", undefined, "第一版。\n");
+  writeRegistrySkill(world, "public/fresh", v1);
+  assert.equal(world.run(["sync"]).code, 0);
+  writeRegistrySkill(world, "public/fresh", skillFiles("fresh", undefined, "第二版。\n"));
+  assert.equal(world.run(["sync"]).code, 0);
+
+  const result = world.run(["restore", "fresh"], { env: world.env({ SKILLS_TEST_RENAME_FAIL: "EXDEV" }) });
+
+  assert.equal(result.code, 0, result.stderr);
+  assert.equal(deployedText(world, "fresh"), v1["SKILL.md"]);
+  assert.ok(entryOf(world, "fresh").last_restore, "换入成功后才写 last_restore");
+});

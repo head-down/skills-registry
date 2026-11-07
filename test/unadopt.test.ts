@@ -216,7 +216,10 @@ test("没有 adopt 快照且未承认时拒绝，零写入", (t) => {
   const result = world.run(["unadopt", "alpha", "--yes"], { cwd: world.project });
 
   assert.equal(result.code, 1);
+  assert.match(result.stderr, /没有 adopt-alpha-/);
+  assert.match(result.stderr, /快照（/);
   assert.match(result.stderr, /--no-restore/);
+  assert.doesNotMatch(result.stderr, /内部错误/, "缺快照是用户可见的拒绝，不是内部错误");
   assert.ok(existsSync(join(world.registry, "public", "alpha")), "中心仓不得被删");
   assert.equal(requiresOf(world).length, 2);
   assert.ok(stateSkills(world, "global").alpha !== undefined, "state 不得被清");
@@ -331,4 +334,23 @@ test("adopted.from 与当前项目不一致时拒绝", (t) => {
   assert.equal(result.code, 1);
   assert.match(result.stderr, /另一个项目/);
   assert.ok(existsSync(join(world.registry, "public", "alpha")));
+});
+
+test("重命名把文件移出技能目录后，重跑不被误判成自己的改动", (t) => {
+  const world = createWorld();
+  t.after(() => world.dispose());
+  setupAdopted(world);
+  deployAlphaAndBeta(world);
+
+  writeFileSync(join(world.registry, "public", "alpha", "notes.md"), "笔记。\n");
+  commitRegistry(world, "feat: 笔记");
+  mkdirSync(join(world.registry, "docs"), { recursive: true });
+  git(world, ["mv", "public/alpha/notes.md", "docs/notes.md"]);
+
+  const result = world.run(["unadopt", "alpha", "--yes"], { cwd: world.project });
+
+  assert.equal(result.code, 1, "移出技能目录的重命名不属于这次撤销，必须拒绝");
+  assert.match(result.stderr, /不干净/);
+  assert.ok(existsSync(join(world.registry, "public", "alpha")), "中心仓不得被删");
+  assert.equal(lastSubject(world), "feat: 笔记");
 });

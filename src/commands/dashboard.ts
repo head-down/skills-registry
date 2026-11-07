@@ -4,22 +4,11 @@ import { parseFlags } from "../lib/args.js";
 import { CliError, EXIT_OK, UsageError } from "../lib/errors.js";
 import { homeDir } from "../lib/home.js";
 import { readJsonFile } from "../lib/json.js";
+import { compareKeys } from "../lib/order.js";
 import { globalSite, loadConfig } from "../lib/sites.js";
+// 生命周期封闭枚举只有一处定义：看板分组顺序与 status.json 的 summary 键天然一致。
+import { LIFECYCLES } from "../lib/status.js";
 import type { Command } from "./types.js";
-
-/** 生命周期封闭枚举：顺序即看板分组顺序，与 status.json 的 summary 键一致。 */
-const LIFECYCLES = [
-  "clean",
-  "drifted",
-  "behind",
-  "held",
-  "diverged",
-  "missing",
-  "overridden",
-  "override-stale",
-  "broken-ref",
-  "baseline-behind",
-] as const;
 
 const STYLE = `* { box-sizing: border-box; }
 body { margin: 0; padding: 32px 24px 64px; font-family: -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif; line-height: 1.6; color: #1f2328; background: #f6f7f9; }
@@ -71,12 +60,6 @@ function count(value: unknown): number {
   return typeof value === "number" && Number.isFinite(value) ? value : 0;
 }
 
-/** 码点序，避开 locale 差异，保证同一输入字节一致。 */
-function compareKeys(left: string, right: string): number {
-  if (left === right) return 0;
-  return left < right ? -1 : 1;
-}
-
 /** 站点在人类文案里的前缀；项目名后带一个空格，与 status 的输出保持一致。 */
 function sitePrefix(site: string | null): string {
   if (site === null || site === "global") return "全局站点";
@@ -112,7 +95,7 @@ export const command: Command = {
   name: "dashboard",
   summary: "由 status.json 生成自包含静态看板",
   run({ argv, json }) {
-    const { flags } = parseFlags(argv, { strings: ["out"], aliases: { o: "out" } });
+    const { flags } = parseFlags(argv, { booleans: ["json"], strings: ["out"], aliases: { o: "out" } });
     const output = flags.out;
     if (typeof output !== "string" || output.length === 0) {
       throw new UsageError("dashboard 需要 -o <path> 指定输出文件");
@@ -136,7 +119,7 @@ export const command: Command = {
     writeFileSync(output, renderDashboard(doc));
     // --json 时 stdout 只允许 JSON：成功文案改走 stderr。
     const done = `看板已生成：${output}\n`;
-    if (json) process.stderr.write(done);
+    if (json || flags.json === true) process.stderr.write(done);
     else process.stdout.write(done);
     return EXIT_OK;
   },
@@ -215,11 +198,20 @@ function renderDashboard(doc: Record<string, unknown>): string {
 
   const named = anomalies.filter((anomaly) => anomaly.kind === "shadowed" || anomaly.kind === "zombie");
   const namedItems = named.map((anomaly) => {
-    const message = warnings.find((warning) => warning.name === anomaly.name && (warning.code === "shadowed-copy" || warning.code === "zombie"));
+    // 同名技能可以同时出现在全局与项目两个站点：先按 (site, name, code) 三键精确匹配，
+    // 只按 name + code 会把别的站点的文案搬到这一行。
+    const site = anomaly.site ?? "global";
+    const code = anomaly.kind === "zombie" ? "zombie" : "shadowed-copy";
+    const candidates = warnings.filter((warning) => warning.code === code && warning.name === anomaly.name);
+    // shadowed-copy 的 site 记在遮蔽者（项目）上，与被遮蔽的全局副本天然不同站点：
+    // 精确匹配不到时退回同名同码的全部文案（一个名字可能被多个项目遮蔽）。
+    const exact = candidates.filter((warning) => warning.site === site);
+    const chosen = exact.length > 0 ? exact : candidates;
+    const message = chosen.length === 0 ? null : chosen.map((warning) => warning.message).join("；");
     return {
       kind: anomaly.kind,
       name: anomaly.name,
-      message: message?.message ?? `${sitePrefix(anomaly.site)}的 ${anomaly.name} 是 ${anomaly.kind}`,
+      message: message ?? `${sitePrefix(anomaly.site)}的 ${anomaly.name} 是 ${anomaly.kind}`,
     };
   });
   const otherWarnings = warnings.filter((warning) => (

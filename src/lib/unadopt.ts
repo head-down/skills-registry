@@ -11,8 +11,8 @@ import {
   type StateSkill,
 } from "./local-files.js";
 import { readRegistry, type RegistrySkill } from "./registry.js";
+import { resolveRegistryRoot } from "./registry-root.js";
 import {
-  expandPath,
   findProjectRoot,
   globalSite,
   isDirectory,
@@ -80,7 +80,7 @@ interface TargetSite {
 export function runUnadopt(options: UnadoptOptions): UnadoptRun {
   const warnings: string[] = [];
   const config = loadConfig(options.home);
-  const registryRoot = resolveRegistryRoot(config.registry, options.home);
+  const registryRoot = resolveRegistryRoot(options.home, { requireDirectory: true });
   const projectRoot = resolveProjectRoot(options.cwd);
   const manifest = readProjectManifest(projectRoot);
   if (manifest === null) {
@@ -95,8 +95,14 @@ export function runUnadopt(options: UnadoptOptions): UnadoptRun {
   // 前置一：中心仓不能把无关改动卷进这次提交；上次中断留下的本技能改动允许续做。
   requireRegistryReady(registryRoot, registryRelative);
 
-  // 前置二：存在 adopt 快照，否则必须先承认「这份技能就此消失」。
+  // 前置二：存在 adopt 快照，否则必须先承认「这份技能就此消失」。文案只在调用处出一次。
   const snapshot = options.noRestore ? null : latestAdoptSnapshot(projectRoot, projectName, options.name);
+  if (!options.noRestore && snapshot === null) {
+    throw new CliError(
+      `没有 adopt-${options.name}-* 快照（${join(projectRoot, ".skills", "snapshots")}），无法把副本还原回项目；`
+      + "确认这份技能就此消失，请加 --no-restore",
+    );
+  }
 
   const projectTarget = join(projectRoot, options.name);
   const manager = join(projectRoot, ".skills.json");
@@ -107,13 +113,12 @@ export function runUnadopt(options: UnadoptOptions): UnadoptRun {
     registryRelative,
     projectName,
     manager,
-    restoreText: options.noRestore
+    // 走到这里时 snapshot === null 只可能是 --no-restore：没有快照的路径已经在上面拒绝。
+    restoreText: snapshot === null
       ? "跳过（--no-restore：这份技能就此消失），仍摘掉 requires"
-      : snapshot === null
-        ? "拒绝：没有 adopt 快照"
-        : existsSync(projectTarget)
-          ? `${projectTarget} 已存在，保持现状`
-          : `${snapshot.label} → ${projectTarget}`,
+      : existsSync(projectTarget)
+        ? `${projectTarget} 已存在，保持现状`
+        : `${snapshot.label} → ${projectTarget}`,
     deployments,
     registryExists: isDirectory(target.dir),
     vendorPack,
@@ -137,10 +142,8 @@ export function runUnadopt(options: UnadoptOptions): UnadoptRun {
 
   // 第①步：项目侧还原。副本已存在就保持现状，绝不覆盖。
   let restored = false;
-  if (options.noRestore) {
+  if (snapshot === null) {
     notes.push("① 未还原项目副本（--no-restore）：这份技能就此消失");
-  } else if (snapshot === null) {
-    throw new CliError("内部错误：缺少快照却通过了前置检查");
   } else if (existsSync(projectTarget)) {
     notes.push(`① 项目副本已存在，保持现状：${projectTarget}`);
   } else {
@@ -252,15 +255,6 @@ function cancelledDocument(
   };
 }
 
-function resolveRegistryRoot(configured: string | null, home: string): string {
-  if (configured === null) {
-    throw new CliError(`本机配置没有登记中心仓：${join(home, ".codebuddy", ".skills", "config.json")}`);
-  }
-  const root = expandPath(configured, home);
-  if (!isDirectory(root)) throw new CliError(`中心仓不存在或不是目录：${root}`);
-  return root;
-}
-
 /** 项目根只靠 cwd 向上找 .skills.json；不猜测其它项目的位置。 */
 function resolveProjectRoot(cwd: string): string {
   const root = findProjectRoot(cwd);
@@ -351,12 +345,30 @@ function displayName(registryRoot: string, skill: RegistrySkill): string {
   return relativePath(registryRoot, skill.dir).split(sep).join("/");
 }
 
-/** 工作区里所有改动的相对路径（已归一为 /）。 */
+/**
+ * 工作区里所有改动的相对路径（已归一为 /）。
+ *
+ * 用 --porcelain -z：路径以 NUL 分隔且不做引号转义；重命名会给出「旧路径 \0 新路径」
+ * 两段。按行切会把两段拼成一条假路径，从而把不属于本技能的改动当成自己的续做痕迹。
+ */
 function changedPaths(registryRoot: string): string[] {
-  return runGit(["status", "--porcelain"], registryRoot).stdout
-    .split(/\r?\n/u)
-    .filter((line) => line.trim().length > 0)
-    .map((line) => line.slice(3).trim().replace(/^"|"$/gu, "").replace(/\\/gu, "/"));
+  const entries = runGit(["status", "--porcelain", "-z"], registryRoot).stdout.split("\0");
+  const paths: string[] = [];
+  for (let index = 0; index < entries.length; index += 1) {
+    const entry = entries[index];
+    if (entry === undefined || entry.length < 4) continue;
+    const code = entry.slice(0, 2);
+    paths.push(entry.slice(3));
+    // 重命名 / 复制：紧跟的一段是目标路径，它同样是一次改动。
+    if (code.includes("R") || code.includes("C")) {
+      const moved = entries[index + 1];
+      if (moved !== undefined && moved.length > 0) {
+        paths.push(moved);
+        index += 1;
+      }
+    }
+  }
+  return paths.map((path) => path.replace(/\\/gu, "/"));
 }
 
 function adoptedRecord(skill: RegistrySkill): AdoptedRecord | null {
@@ -395,18 +407,13 @@ function latestAdoptSnapshot(
   projectRoot: string,
   projectName: string,
   name: string,
-): { label: string; path: string } {
+): { label: string; path: string } | null {
   const metaDir = join(projectRoot, ".skills");
   const mine = readSnapshots(metaDir, projectName)
     .filter((record) => record.reason === "adopt" && record.name === name)
     .sort((left, right) => left.ts.localeCompare(right.ts));
   const latest = mine[mine.length - 1];
-  if (latest === undefined) {
-    throw new CliError(
-      `没有 adopt-${name}-* 快照（${join(metaDir, "snapshots")}），无法把副本还原回项目；`
-      + "确认这份技能就此消失，请加 --no-restore",
-    );
-  }
+  if (latest === undefined) return null;
   const label = snapshotDirName(latest);
   return { label, path: join(metaDir, "snapshots", label) };
 }
@@ -553,6 +560,7 @@ function lstatOrNull(path: string): Stats | null {
   try {
     return lstatSync(path);
   } catch {
+    // 部署副本已不存在：没有可删的东西，交给 existsSync 分支报「未删除」。
     return null;
   }
 }

@@ -38,6 +38,7 @@ export function readUpstream(metaDir: string): UpstreamDocument | null {
     const raw = readJsonFile<Record<string, unknown>>(path);
     return normalizeDocument(raw);
   } catch {
+    // 观测坏了就是「没有观测」：status 不能因为一份过期快照崩溃。
     return null;
   }
 }
@@ -276,6 +277,8 @@ function parseMain(stdout: string): string {
   return "";
 }
 
+// 版本 tag：可带 v 前缀的三段数字，可选 -prerelease 后缀。
+// 正例：v1.3.2、2.0.0-rc.1；反例：release-1.3（没有三段数字）、v1.3（段数不足）。
 const VERSION_PATTERN = /^v?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?$/;
 
 export interface Version {
@@ -338,12 +341,17 @@ export interface CloneInput {
 
 /** 缓存里已有就直接用；没有就浅克隆一份。失败返回 null，由调用方决定怎么报。 */
 export function ensurePackTree(input: CloneInput): string | null {
+  // ref 来自上游 tag、url 来自 lock.json：以 - 开头的值会被 git 当成选项（--branch 之后
+  // 没有 -- 保护），一律拒绝，宁可「拿不到」也不执行被注入的参数。
+  if (input.ref.startsWith("-") || input.url.startsWith("-")) {
+    throw new CliError(`拒绝取件 ${input.pack}：ref 与 repo_url 不得以 - 开头（${input.ref} / ${input.url}）`);
+  }
   const dir = packCacheDir(input.home, input.pack, input.ref);
   if (isDirectory(dir) && readdirSync(dir).length > 0) return dir;
 
   mkdirSync(join(dir, ".."), { recursive: true });
   const attempt = tryGit(
-    ["clone", "--quiet", "--depth", "1", "--branch", input.ref, input.url, dir],
+    ["clone", "--quiet", "--depth", "1", "--branch", input.ref, "--", input.url, dir],
     input.cwd,
     { timeoutMs: input.timeoutMs },
   );
@@ -365,6 +373,7 @@ function pruneCache(cacheRoot: string): void {
       try {
         mtime = statSync(path).mtimeMs;
       } catch {
+        // 读不到 mtime 的缓存目录按最旧处理：它只会更早被裁掉。
         mtime = 0;
       }
       return { path, name: entry.name, mtime };

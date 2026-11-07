@@ -10,12 +10,13 @@ src/
 ├── version.ts             构建号与构建时间（读取构建期生成的文件）
 ├── commands/
 │   ├── index.ts           命令注册表，顺序即帮助顺序；唯一需要改的注册点
-│   ├── types.ts           Command / CommandContext
-│   └── placeholder.ts     未实现命令的统一占位
+│   └── types.ts           Command / CommandContext
 ├── lib/
 │   ├── errors.ts          CliError / UsageError + 退出码常量
 │   ├── args.ts            parseFlags：手写参数解析
-│   ├── json.ts            stringifyJson / readJsonFile / writeJsonFile
+│   ├── order.ts           compareKeys：码点序比较，排序一律走它
+│   ├── registry-root.ts   中心仓路径解析与 .git 拷贝过滤（四个命令共用）
+│   ├── json.ts            stringifyJson / readJsonFile / writeJsonFile（tmp + rename）
 │   ├── git.ts             runGit / isGitRepository / isWorkingTreeClean /
 │   │                      shortHeadSha / requireCleanRegistry
 │   ├── home.ts            homeDir：HOME → USERPROFILE → os.homedir
@@ -49,7 +50,7 @@ src/
    };
    ```
 
-2. 在 `commands/index.ts` 把对应的 `placeholderCommand(...)` 换成这条命令，**不要新增动词**：命令面固定为
+2. 在 `commands/index.ts` 的 `COMMANDS` 里按帮助顺序登记这条命令，**不要新增动词**：命令面固定为
    `sync / status / check / dashboard / lint / adopt / unadopt / fork / collect / upgrade / restore / snapshots / prune`。
 3. 子命令（如 `snapshots list|gc`）用 `positionals[0]` 分派，不新增顶层命令。
 
@@ -137,6 +138,8 @@ requireCleanRegistry(registryRoot);
 - `summary.orphans` 是 `orphans[]` 的条目总数（含 orphan / shadowed / zombie 三种 kind），看板直接显示。
 - 上游字段：`version` / `pinned` / `held_ref` 以 `lock.json` 为权威，`skill.json.pinned` 只在 lock 缺失时兜底。
 - 告警三档：人类摘要走 stdout，告警走 stderr；`--json` 时 stdout 只有 JSON，告警仍在 stderr。
+- 坏记录降级：`state.json` / `lock.json` / `aliases.json` / `.skills.json` 解析失败时，status 记一条
+  `unreadable-record` 告警（点名文件）并按「没有该记录」继续盘点，整体仍退出 0。
 
 ## T03 约定（覆盖层渲染）
 
@@ -154,7 +157,8 @@ readOverrides(registryRoot: string | null): Map<string, OverrideRecord>
 overrideAppliesOn(record: OverrideRecord, target: string): boolean   // only_on 为空 = 全站点
 assertOverrideScopes(overrides, index): void   // fork/project 冲突硬错，sync 也须先调它
 renderOverride(skill: { name: string; dir: string }, record: OverrideRecord): OverrideRenderResult
-// ok: true  → { files, changed_files, source_sha256, rendered_sha256 }（逐文件内容 + 双哈希）
+// ok: true  → { files: Map<string, Buffer>, changed_files, source_sha256, rendered_sha256 }
+//             files 里未命中 edit 的文件是原始字节（二进制附件不经字符串），命中 edit 的按新文本
 // ok: false → { diagnostics }（无内容：不投射、不删除、保留上一个已部署版本）
 ```
 
@@ -169,8 +173,11 @@ stderr 加一条 `override-stale` 告警）；套用成功且部署内容等于 
 - 差异四类（封闭）：`missing` / `updated` / `identical` / `blocked`。执行期失败不新增第五类：
   `skills[].kind` 保留计划分类，`skills[].error` 非空，人类输出显示 `failed`。
 - 顺序固定，逐技能：渲染到 `<site>/.skills/tmp/<name>-<ts>/` → 逐文件 sha256 校验渲染结果 →
-  既有目标整目录复制进 `<site>/.skills/snapshots/deploy-<name>-<ts>/` → 删除目标 → rename 进目标。
-  任一步失败只影响该技能，临时目录清理，既有版本不动。
+  既有目标整目录复制进 `<site>/.skills/snapshots/deploy-<name>-<ts>/` → 删除目标 → 换入目标。
+  换入统一走 `lib/fs-move.ts`：同卷 rename，跨卷（EXDEV）退回复制 + 删源；任何失败且目标已被删时
+  先从快照原样放回再抛 CliError（首次部署没有快照，就如实说「站点保持为空」）。restore 用同一个助手。
+  测试缝：`SKILLS_TEST_RENAME_FAIL=<errno>` 让换入按该 errno 失败（EXDEV 走跨卷回退，其它值走失败 + 回滚），
+  该注入只服务测试，生产不要设置。
 - 目标位置是符号链接（含 junction）或不是目录：`blocked`（目标不是真实目录），不跟随、不删除，退出 1。
 - `identical` 零写入：不建快照、不改 `deployed_at` 与 `resolved_commit`；只有记录缺失或哈希过期时才补记账。
 - `blocked` 不投射、不删除、不写渲染：覆盖层失配保留上一个已部署版本，其它技能照常。
@@ -180,7 +187,7 @@ stderr 加一条 `override-stale` 告警）；套用成功且部署内容等于 
 - `--dry-run` 只打印清单与退出码，不写任何字节（不建元数据目录、不建临时目录）。
 - 退出码：有 `blocked` 或执行失败 → 1；否则 0。逐技能结果走 stderr，人类摘要走 stdout；`--json` 时 stdout 只有结果对象。
 - 快照保留：每个 (站点, 技能) 最近 3 份，新快照落地后按目录名时间序修剪。快照永不进中心仓。
-- `probeUpstream(ctx)` 在 sync 开头调用（`ctx.dry_run` 标明本轮是否 dry-run，T05 必须据此不写盘）；
+- `probeUpstream({ registryRoot, dry_run })` 在 sync 开头调用（`dry_run` 标明本轮是否 dry-run，T05 必须据此不写盘）；
   抛错时打印「上游检查跳过，按当前钉的版本继续」并继续。测试缝：`SKILLS_UPSTREAM_PROBE=throw`。
 
 ### state.json 条目（T04 写入的字段）
@@ -218,8 +225,9 @@ stderr 加一条 `override-stale` 告警）；套用成功且部署内容等于 
 - `added` / `removed`：上游树里的技能名与 `lock.skill_subset` 求差；`changed_files` 是 subset 里上游这一侧
   与中心仓 vendor 内容不同的文件数（本地多出来的文件不算）。取树走 `~/.codebuddy/.skills-cache/<pack>/<ref>/`，
   缓存保留最近 3 个 ref，只做取件、不参与任何判定，随时可删。
-- status 的四个上游词只由 `lock.json` + `upstream.json` 推出，没有观测一个都不产生：
-  - `held`：`lock.hold` 存在；不告警，人类输出一行 `held at <ref>（上游已有 <latest>）`。
+- status 的四个上游词里，`held` 只看 `lock.hold`，其余三个必须同时有 `upstream.json` 观测：
+  - `held`：`lock.hold` 存在即为 held，**不需要观测**；不告警，人类输出一行 `held at <ref>`，
+    有观测时补成 `held at <ref>（上游已有 <latest>）`。
   - `behind`：无 hold 且 `resolved_ref != latest_ref`；stderr 告警 `<name> 落后上游（旧 → 新）`。
   - `diverged`：drifted 且 behind。
   - `baseline-behind`：fork 的 `derived_from.commit` 与上游最新 commit 不同；只提示、不告警不阻断。
@@ -228,8 +236,8 @@ stderr 加一条 `override-stale` 告警）；套用成功且部署内容等于 
   ref 解析顺序固定：**中心仓已有注记 tag `vendor/<pack>@<ref>` → 本地取件缓存 → 联机取上游**；三者皆无 → 退出 1
   并报「拿不到 <pack>@<ref>」，绝不退化成最新版。
 - 方向判定：目标 commit 是当前 commit 的祖先 → 回滚（自动写 `lock.hold = { ref, since: YYYY-MM-DD }`）；
-  当前是目标的祖先 → 升级，升到 `latest_ref` 时清空 hold。仓库不可用或提交不在浅克隆里时退回版本号比较，
-  两者都不成立就拒绝并说明。
+  当前是目标的祖先 → 升级，**升级一律清空 hold**（离开被 hold 的旧版本就是解除停留，不依赖观测）。
+  仓库不可用或提交不在浅克隆里时退回版本号比较，两者都不成立就拒绝并说明。
 - 一次 upgrade = 改 lock（`version` / `resolved_ref` / `resolved_commit` / `content_hash`，`skill_subset` 保持）+
   只替换 `vendor/<pack>/<skill_subset>` + 复用 sync 内核投射（不再重复探针）+ 一个 commit +
   在升级 commit 上打注记 tag `vendor/<pack>@<ref>`（注记里带 `upstream-commit: <sha>`，回滚不必联网）。

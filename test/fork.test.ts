@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import {
@@ -270,4 +270,26 @@ test("fork 在脏工作区上拒绝执行", (t) => {
   assert.equal(result.code, 1);
   assert.match(result.stderr, /不干净/);
   assert.ok(!existsSync(join(world.registry, "forks", "demo@mine")));
+});
+
+test("提交失败时报已落盘路径并要求先删掉再重跑，不承诺幂等", (t) => {
+  const world = createWorld();
+  t.after(() => world.dispose());
+  writeConfig(world);
+  vendorDemo(world);
+
+  // pre-commit 一律失败：模拟「文件已落盘但没提交」，且不动工作区。
+  const hooks = join(world.root, "hooks");
+  mkdirSync(hooks, { recursive: true });
+  writeFileSync(join(hooks, "pre-commit"), "#!/bin/sh\nexit 1\n");
+  git(world, ["config", "core.hooksPath", hooks]);
+
+  const result = world.run(["fork", "demo", "--as", "mine"]);
+
+  assert.equal(result.code, 1, result.stdout);
+  assert.match(result.stderr, /forks\/demo@mine 的文件已落盘但未提交/);
+  assert.match(result.stderr, /先删掉 forks\/demo@mine\s*，?再重跑 fork/);
+  assert.doesNotMatch(result.stderr, /幂等/);
+  assert.ok(existsSync(join(world.registry, "forks", "demo@mine", "SKILL.md")), "文件确实已落盘");
+  assert.equal(lastCommit(world), "feat: vendor demo", "不得留下半成品提交");
 });

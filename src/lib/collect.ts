@@ -3,11 +3,10 @@ import { basename, join, resolve } from "node:path";
 import { CliError } from "./errors.js";
 import { requireCleanRegistry, runGit, shortHeadSha } from "./git.js";
 import { diffHashes, hashDirectory } from "./hash.js";
-import { writeJsonFile } from "./json.js";
-import { readProjectManifest, readState, type SiteState, type StateSkill } from "./local-files.js";
+import { readProjectManifest, readState, writeStateFile, type StateSkill } from "./local-files.js";
 import { readRegistry, type RegistryIndex, type RegistrySkill } from "./registry.js";
+import { resolveRegistryRoot, skipGit } from "./registry-root.js";
 import {
-  expandPath,
   findProjectRoot,
   globalSite,
   isDirectory,
@@ -46,7 +45,7 @@ interface Collected {
  */
 export function runCollect(options: CollectOptions): CollectRun {
   const config = loadConfig(options.home);
-  const registryRoot = resolveRegistryRoot(config.registry, options.home);
+  const registryRoot = resolveRegistryRoot(options.home);
   requireCleanRegistry(registryRoot);
 
   const project = options.project ? resolveProject(options.cwd) : null;
@@ -117,7 +116,12 @@ export function runCollect(options: CollectOptions): CollectRun {
       rendered_sha256: actual,
       resolved_commit: result.commit,
     };
-    writeStateFile(site, nextSkills);
+    writeStateFile(site.meta_dir, {
+      schema_version: state.schema_version ?? 1,
+      site: state.site ?? site.id,
+      last_clean_sync: state.last_clean_sync ?? null,
+      skills: nextSkills,
+    });
   }
 
   return {
@@ -226,23 +230,6 @@ function resolveProject(cwd: string): { root: string; name: string } {
   return { root, name: readProjectManifest(root)?.project ?? basename(root) };
 }
 
-function resolveRegistryRoot(configured: string | null, home: string): string {
-  if (configured === null) {
-    throw new CliError(`本机配置没有登记中心仓：${join(home, ".codebuddy", ".skills", "config.json")}`);
-  }
-  return expandPath(configured, home);
-}
-
-function writeStateFile(site: Site, skills: SiteState["skills"]): void {
-  const existing = readState(site.meta_dir);
-  writeJsonFile(join(site.meta_dir, "state.json"), {
-    schema_version: existing?.schema_version ?? 1,
-    site: existing?.site ?? site.id,
-    last_clean_sync: existing?.last_clean_sync ?? null,
-    skills,
-  });
-}
-
 function humanSummary(site: Site, collected: readonly Collected[], skipped: readonly string[]): string {
   if (collected.length === 0) {
     const tail = skipped.length === 0 ? "" : `（${skipped.length} 个技能没有改动）`;
@@ -253,8 +240,4 @@ function humanSummary(site: Site, collected: readonly Collected[], skipped: read
     lines.push(`  ${entry.name.padEnd(20)}${entry.target}  commit ${entry.commit ?? "unknown"}`);
   }
   return lines.join("\n");
-}
-
-function skipGit(path: string): boolean {
-  return !path.split(/[\\/]/u).includes(".git");
 }

@@ -471,3 +471,56 @@ test("blocked 与其它技能同轮：state 条目原样保留，不判 missing"
   const guarded = (doc.skills as { name: string; status: string }[]).find((skill) => skill.name === "guarded");
   assert.equal(guarded?.status, "override-stale", "state 记录还在，status 不得判 missing/drifted");
 });
+
+test("换入失败时从快照放回既有部署，退出非零且内容完整", (t) => {
+  const world = createWorld();
+  t.after(() => world.dispose());
+  writeConfig(world);
+
+  const dir = writeRegistrySkill(world, "public/fresh", skillFiles("fresh", undefined, "旧内容。\n"));
+  assert.equal(world.run(["sync"]).code, 0);
+
+  writeFileSync(join(dir, "SKILL.md"), `---\nname: fresh\ndescription: fresh 测试技能\n---\n\n新内容。\n`);
+  const result = world.run(["sync"], { env: world.env({ SKILLS_TEST_RENAME_FAIL: "EACCES" }) });
+
+  assert.equal(result.code, 1, result.stdout);
+  assert.match(result.stderr, /换入/);
+
+  // 既有部署已经在上一步被删掉：必须从快照原样放回，不能留下空目录。
+  const deployed = join(globalDeployDir(world), "fresh");
+  assert.match(readFileSync(join(deployed, "SKILL.md"), "utf8").replace(/\r\n/g, "\n"), /旧内容/);
+  assert.ok(existsSync(join(deployed, "skill.json")), "整目录都要回来");
+  const entry = entryOf(world, "fresh");
+  assert.deepEqual(entry.rendered_sha256, hashMap(skillFiles("fresh", undefined, "旧内容。\n")));
+});
+
+test("换入遇跨盘（EXDEV）退回复制目录，部署照常成功", (t) => {
+  const world = createWorld();
+  t.after(() => world.dispose());
+  writeConfig(world);
+
+  const dir = writeRegistrySkill(world, "public/fresh", skillFiles("fresh", undefined, "旧内容。\n"));
+  assert.equal(world.run(["sync"]).code, 0);
+  writeFileSync(join(dir, "SKILL.md"), `---\nname: fresh\ndescription: fresh 测试技能\n---\n\n新内容。\n`);
+
+  const result = world.run(["sync"], { env: world.env({ SKILLS_TEST_RENAME_FAIL: "EXDEV" }) });
+
+  assert.equal(result.code, 0, result.stderr);
+  const text = readFileSync(join(globalDeployDir(world), "fresh", "SKILL.md"), "utf8").replace(/\r\n/g, "\n");
+  assert.match(text, /新内容/);
+});
+
+test("首次部署换入失败：退出 1、站点不留半成品、tmp 清理干净", (t) => {
+  const world = createWorld();
+  t.after(() => world.dispose());
+  writeConfig(world);
+  writeRegistrySkill(world, "public/fresh", skillFiles("fresh"));
+
+  const result = world.run(["sync"], { env: world.env({ SKILLS_TEST_RENAME_FAIL: "EACCES" }) });
+
+  assert.equal(result.code, 1, result.stdout);
+  assert.match(result.stderr, /本次没有既有部署，站点保持为空/);
+  assert.ok(!existsSync(join(globalDeployDir(world), "fresh")), "不得留下空目录或半成品");
+  const tmpDir = join(globalMetaDir(world), "tmp");
+  assert.deepEqual(existsSync(tmpDir) ? readdirSync(tmpDir) : [], [], "临时目录必须清理");
+});

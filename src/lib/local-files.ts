@@ -1,7 +1,7 @@
 import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { CliError } from "./errors.js";
-import { readJsonFile } from "./json.js";
+import { readJsonFile, writeJsonFile } from "./json.js";
 import { isDirectory } from "./sites.js";
 
 export interface StateSkill {
@@ -24,6 +24,19 @@ export interface SiteState {
   site?: string;
   last_clean_sync?: unknown;
   skills: Record<string, StateSkill>;
+}
+
+/**
+ * state.json 的唯一写盘口径：schema / last_clean_sync 兜底、键排序、末尾一个换行。
+ * deploy 与 collect 都调用这里，避免两份「拼 state」的实现各写各的。
+ */
+export function writeStateFile(metaDir: string, state: SiteState): void {
+  writeJsonFile(join(metaDir, "state.json"), {
+    schema_version: state.schema_version ?? 1,
+    site: state.site,
+    last_clean_sync: state.last_clean_sync ?? null,
+    skills: state.skills,
+  });
 }
 
 export interface AliasEntry {
