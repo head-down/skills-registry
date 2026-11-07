@@ -87,6 +87,11 @@ export function isWorkingTreeClean(cwd: string): boolean {
   return result.status === 0 && result.stdout.trim() === "";
 }
 
+export function fullHeadSha(cwd: string): string | null {
+  const result = runGit(["rev-parse", "HEAD"], cwd);
+  return result.status === 0 ? result.stdout.trim() : null;
+}
+
 export function shortHeadSha(cwd: string): string | null {
   const result = runGit(["rev-parse", "--short=7", "HEAD"], cwd);
   return result.status === 0 ? result.stdout.trim() : null;

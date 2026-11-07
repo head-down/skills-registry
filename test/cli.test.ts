@@ -123,6 +123,8 @@ test("已识别但未实现的命令以 1 退出，提示尚未实现且不打�
     "lint",
     "adopt",
     "unadopt",
+    "fork",
+    "collect",
   ]);
   for (const name of COMMAND_NAMES.filter((command) => !implemented.has(command))) {
     const result = world.run([name]);

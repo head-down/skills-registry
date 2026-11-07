@@ -1,6 +1,8 @@
 import { command as adoptCommand } from "./adopt.js";
 import { command as checkCommand } from "./check.js";
+import { command as collectCommand } from "./collect.js";
 import { command as dashboardCommand } from "./dashboard.js";
+import { command as forkCommand } from "./fork.js";
 import { command as lintCommand } from "./lint.js";
 import { placeholderCommand } from "./placeholder.js";
 import { command as pruneCommand } from "./prune.js";
@@ -24,8 +26,8 @@ export const COMMANDS: readonly Command[] = [
   lintCommand,
   adoptCommand,
   unadoptCommand,
-  placeholderCommand("fork", "生成自有变体", "T09"),
-  placeholderCommand("collect", "把部署目录的改动收回中心仓", "T09"),
+  forkCommand,
+  collectCommand,
   upgradeCommand,
   restoreCommand,
   snapshotsCommand,
