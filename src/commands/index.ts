@@ -1,4 +1,5 @@
 import { command as adoptCommand } from "./adopt.js";
+import { command as checkCommand } from "./check.js";
 import { command as dashboardCommand } from "./dashboard.js";
 import { command as lintCommand } from "./lint.js";
 import { placeholderCommand } from "./placeholder.js";
@@ -7,6 +8,7 @@ import { command as restoreCommand } from "./restore.js";
 import { command as snapshotsCommand } from "./snapshots.js";
 import { command as statusCommand } from "./status.js";
 import { command as syncCommand } from "./sync.js";
+import { command as upgradeCommand } from "./upgrade.js";
 import type { Command } from "./types.js";
 
 /**
@@ -16,14 +18,14 @@ import type { Command } from "./types.js";
 export const COMMANDS: readonly Command[] = [
   syncCommand,
   statusCommand,
-  placeholderCommand("check", "手动检查上游是否有更新（只问不改）", "T05"),
+  checkCommand,
   dashboardCommand,
   lintCommand,
   adoptCommand,
   placeholderCommand("unadopt", "撤销一次采纳", "T08"),
   placeholderCommand("fork", "生成自有变体", "T09"),
   placeholderCommand("collect", "把部署目录的改动收回中心仓", "T09"),
-  placeholderCommand("upgrade", "升级或回滚上游到指定 ref", "T05"),
+  upgradeCommand,
   restoreCommand,
   snapshotsCommand,
   pruneCommand,
