@@ -355,7 +355,6 @@ test("state 记双哈希与 origin：覆盖层与 fork 可区分", (t) => {
   assert.deepEqual(implement.origin, {
     type: "override",
     override: "overrides/implement/override.json",
-    scope: "vendor",
   });
   assert.equal(implement.owner, "matt-pocock/implement");
   assert.notDeepEqual(implement.source_sha256, implement.rendered_sha256, "双哈希必须不同");
