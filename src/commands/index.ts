@@ -1,4 +1,5 @@
 import { placeholderCommand } from "./placeholder.js";
+import { command as statusCommand } from "./status.js";
 import type { Command } from "./types.js";
 
 /**
@@ -7,7 +8,7 @@ import type { Command } from "./types.js";
  */
 export const COMMANDS: readonly Command[] = [
   placeholderCommand("sync", "把中心仓内容投射到站点", "T04"),
-  placeholderCommand("status", "只读盘点本机技能状态并落盘 status.json", "T02"),
+  statusCommand,
   placeholderCommand("check", "手动检查上游是否有更新（只问不改）", "T05"),
   placeholderCommand("dashboard", "由 status.json 生成自包含静态看板", "T12"),
   placeholderCommand("lint", "对技能目录跑机械检查", "T07"),
