@@ -8,6 +8,7 @@ import { readJsonFile, writeJsonFile } from "./json.js";
 import { readLock, type LockPack } from "./local-files.js";
 import { globalSite, isDirectory, loadConfig } from "./sites.js";
 import {
+  UPSTREAM_TIMEOUT_MS,
   compareVersions,
   ensurePackTree,
   parseVersion,
@@ -54,7 +55,7 @@ interface TagContent {
  */
 export function applyPackVersion(input: PackUpgradeInput): PackUpgradeResult {
   const now = input.now ?? new Date();
-  const timeoutMs = input.timeoutMs ?? 10_000;
+  const timeoutMs = input.timeoutMs ?? UPSTREAM_TIMEOUT_MS;
   const lockPath = join(input.registryRoot, "lock.json");
   if (!existsSync(lockPath)) throw new CliError(`中心仓没有 lock.json：${lockPath}`);
 
@@ -71,7 +72,6 @@ export function applyPackVersion(input: PackUpgradeInput): PackUpgradeResult {
   }
 
   // 方向先定，再决定要不要落盘：noop 不写任何文件。
-  const observation = readUpstream(globalSite(input.home, loadConfig(input.home)).meta_dir)?.packs[input.pack] ?? null;
   const resolved = resolveContent(input, targetRef, timeoutMs);
   const direction = decideDirection({
     repoDir: resolved.repo_dir,
@@ -100,12 +100,10 @@ export function applyPackVersion(input: PackUpgradeInput): PackUpgradeResult {
 
   const subset = subsetOf(typed, resolved.skill_names);
   const changed = copyIntoVendor(input.registryRoot, input.pack, subset, resolved);
+  // 回滚是有意停留：写 hold。升级（含升到非最新 ref）一律清空 hold——
+  // 离开被 hold 的旧版本就是解除停留，不需要观测来裁决。
   const held = direction === "rollback";
-  const hold = held
-    ? { ref: targetRef, since: now.toISOString().slice(0, 10) }
-    : observation !== null && observation.latest_ref === targetRef
-      ? undefined
-      : typed.hold;
+  const hold = held ? { ref: targetRef, since: now.toISOString().slice(0, 10) } : undefined;
 
   const next: Record<string, unknown> = { ...entry, resolved_ref: targetRef };
   next.version = versionOf(targetRef) ?? entry.version;
@@ -143,6 +141,7 @@ function latestRefOf(input: PackUpgradeInput, typed: LockPack, timeoutMs: number
     const check = runCheck({ home: input.home, offline: false, timeoutMs });
     return check.doc?.packs[input.pack]?.latest_ref ?? null;
   } catch {
+    // 查上游失败按「不知道最新版」处理：调用方会要求显式 --to，绝不猜一个 ref。
     return null;
   }
 }
@@ -306,6 +305,15 @@ function copyIntoVendor(
   subset: readonly string[],
   content: ResolvedContent,
 ): number {
+  // 先校验全部来源，再动 vendor：任一技能在来源里缺失就整体拒绝，vendor 与 lock 一个字节都不变。
+  const dir = content.dir;
+  if (dir !== null) {
+    const missing = subset.filter((skill) => !isDirectory(join(dir, skill)));
+    if (missing.length > 0) {
+      throw new CliError(`上游 ${pack}@${content.commit ?? "?"} 里没有技能目录 ${missing.join("、")}`);
+    }
+  }
+
   let changed = 0;
   const vendorPack = join(registryRoot, "vendor", pack);
   mkdirSync(vendorPack, { recursive: true });
@@ -323,12 +331,8 @@ function copyIntoVendor(
       changed += 1;
       continue;
     }
-    if (content.dir === null) continue;
-    const source = join(content.dir, skill);
-    if (!isDirectory(source)) {
-      throw new CliError(`上游 ${pack}@${content.commit ?? "?"} 里没有技能目录 ${skill}`);
-    }
-    cpSync(source, target, { recursive: true });
+    if (dir === null) continue;
+    cpSync(join(dir, skill), target, { recursive: true });
     changed += 1;
   }
   return changed;

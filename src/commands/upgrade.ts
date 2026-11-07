@@ -37,6 +37,12 @@ export const command: Command = {
       const run = runSync({ home, dryRun: false, force: false, skipProbe: true });
       syncOk = run.ok;
       for (const line of run.warnings) process.stderr.write(`${line}\n`);
+      if (!syncOk) {
+        // 升级本身已经提交：单独说清楚，别让人误以为整轮回滚了。
+        process.stderr.write(
+          `注意：vendor 与 lock 已升级并提交 ${result.commit ?? ""}，只是投射失败；修好后重跑 skills sync\n`,
+        );
+      }
       if (json || flags.json === true) {
         process.stdout.write(stringifyJson({ ...result, sync: run.doc }));
       } else {
