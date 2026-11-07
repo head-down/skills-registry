@@ -52,14 +52,14 @@ skills --version   # skills <7 位 sha> (built <ISO 时间>)
 | `skills adopt <path> --to public\|projects/<n>\|vendor/<pack> [--as <name>] [--shadow] [--no-bind] [--upstream <host/pack> --pinned <ref>]` | 把项目技能升格为中心仓资产；一个 commit |
 | `skills unadopt <name> [--no-restore] [--yes]` | 撤销采纳：还原项目副本 → 删部署副本 → 删中心仓目录；一个 commit |
 | `skills fork <name> --as <variant> [--project] [--from <ref>]` | 从上游分叉出整份自有变体；有覆盖层时一并升格 |
-| `skills collect [--project]` | 把部署目录的改动收回中心仓；只对 `fork` / `project` 生效 |
+| `skills collect [--project] [name]` | 把部署目录的改动收回中心仓；只对 `fork` / `project` 生效 |
 | `skills upgrade <pack> [--to <ref>]` | 升级上游；目标更旧即回滚并自动写 `hold`；一个 commit |
 | `skills restore <name> [--from <snapshot>]` | 用快照恢复部署目录，丢弃本地改动 |
 | `skills snapshots list\|gc --keep <n>` | 列举快照，或按数量回收 |
 | `skills prune [--apply] [--purge] [--yes]` | 列出并处置站点上的 orphan / shadowed / zombie；默认只列清单 |
 
 - 破坏性命令（`unadopt` / `prune --apply`）先打印计划并要求确认；非交互环境必须显式 `--yes`。
-- 会改中心仓的三个命令（`adopt` / `unadopt` / `upgrade`）要求工作区干净，并各自产生一个 commit。
+- 会改中心仓的五个命令（`adopt` / `unadopt` / `upgrade` / `fork` / `collect`）都要求工作区干净，并各自产生一个 commit。
 - `--json` 是全局选项：stdout 只留 JSON，人类摘要与告警改走 stderr。
 
 ## 退出码

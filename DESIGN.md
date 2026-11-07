@@ -173,7 +173,7 @@ skills-registry/
 }
 ```
 
-`hold` 是**意图**：跟着 commit 走、两台机器一致、只留日期不留理由（理由在 commit message 里）。升到最新即自动清空，不做 `unhold` 命令。`lock.json` 不装「外面现在有什么」——那是 `upstream.json` 的观测值，进 git 只会制造无意义 diff。
+`hold` 是**意图**：跟着 commit 走、两台机器一致、只留日期不留理由（理由在 commit message 里）。升级一旦离开被 hold 的 ref 就清空 `hold`（不看有没有观测）；回滚则写入 `hold`。不做 `unhold` 命令。`lock.json` 不装「外面现在有什么」——那是 `upstream.json` 的观测值，进 git 只会制造无意义 diff。
 
 ### 3.5 `state.json`
 
@@ -266,6 +266,7 @@ registry **不登记消费者**：它不知道谁在用，也不需要知道。�
 - 站点上不属于 registry 的技能：**不删除**，标 `orphan`，等人 `adopt` 或 `prune`。
 - registry 管着但站点上已删的：标 `missing`，下次 `sync` 补回。
 - **逐技能原子**：渲染到 `<site>/.skills/tmp/<name>-<ts>/` → 校验哈希 → 旧目录进快照 → 换入。中途崩了只留一个 tmp，**永不出现半写好的技能目录**。
+- 内容一致（`identical`）时**不建快照、不改 `deployed_at`**：只有在 `state.json` 缺失该条记录时才补记一笔，补记也不追新 commit。
 - 一个技能失败不中断其他技能；`sync` 非零退出并打逐技能汇总。**不做整轮回退**（没有事务日志，且回退会丢掉已成功的技能）。
 
 ## 6. 引用：项目怎么连上技能库
@@ -441,7 +442,7 @@ TTY 下二选一（默认 2）：
 
 ### 9.6 改名 / 删除的识别
 
-- 离线：靠 `aliases.json`、`untouched` 白名单、目录存在性。
+- 离线：靠 `aliases.json` 与目录存在性。
 - 在线：`git ls-tree -r <最新 tag> -- skills/` 收一份 `SKILL.md` 路径集合，与 `skill_subset` 求差：消失 → `upstream-removed`，新出现但没装 → `upstream-added`。
 - **改名不做自动推断**（tree 里看不出「改名」还是「删一个加一个」）：两者都报出来，人工在 `aliases.json` 登记后收敛。
 
@@ -454,7 +455,7 @@ TTY 下二选一（默认 2）：
 - **唯一留存形态是 registry 的 git 历史。** 每次升级 = 改 `lock.json`、替换 `vendor/<pack>/<skill>/` 内容、一个 commit，旧内容自然留在上一个 commit 里。
 - 升级 commit 上打 **annotated tag** `vendor/<pack>@<ref>`（如 `vendor/matt-pocock@v1.3.2`）：它是「哪个 commit 对应哪一版」的索引，回滚靠它定位，不靠翻 `git log` 猜。
 - **不做每版本目录**（`vendor/<pack>/<skill>@v1.3.1/`）：它会打破「name = 目录名 = 加载名」，让投射、覆盖锚点全部多一个版本维度，而省下的只是 git 本来就会做的事。
-- **不维护上游裸库**：`~/.codebuddy/.skills-cache/<pack>/<ref>/` 降级为**取件缓存**，保留最近 3 个 ref，由 `prune` / gc 清理；它不参与任何判定，随时可删。
+- **不维护上游裸库**：`~/.codebuddy/.skills-cache/<pack>/<ref>/` 降级为**取件缓存**，保留最近 3 个 ref，由取件时的 `ensurePackTree` 顺带裁剪（`prune` 不处理缓存）；它不参与任何判定，随时可删。
 - 存储从不是约束：一个版本不到 1M，复杂度才是。
 
 ### 9.9 回滚 = 反向升级
@@ -538,6 +539,8 @@ skills upgrade <pack> [--to <ref>]
 | 撤销 fork | git 加 `sync` | `git rm -r forks/<name>@<variant>`、清 `active_forks`、`sync`（覆盖前自动快照） |
 
 因此不加 `unfork` / `revert`：凡是「把内容改回去」都是 `restore`，凡是「删 registry 资产且项目侧还有残留」才是 `unadopt`，其余撤销一律 git 加 `sync` 组合。
+
+`restore` 之后的状态词由内容裁决，不因「刚从快照恢复」就认回干净：恢复内容等于**当前**期望内容（registry 现状 + 覆盖层渲染）才是 `clean`；中心仓已经前进时如实报 `drifted`。
 
 ## 12. 命令面
 

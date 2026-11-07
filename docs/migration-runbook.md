@@ -97,7 +97,9 @@ echo "exit=$?"
 当前 registry 还没有任何部署记录，直接对真实站点 `restore` 会报「部署记录里没有」。演练要在一个**可抛弃的 HOME** 里做，绝不能碰真实 `~/.codebuddy`：
 
 ```bash
-DRILL="$(mktemp -d)"
+# pwd -W 把 Git Bash 的 /tmp/... 换成 Windows 可见的路径：后面的 config.json、
+# targets 与备份路径都会被 Windows 版 node 解析，/tmp 形式在那里不存在。
+DRILL="$(cd "$(mktemp -d)" && pwd -W)"
 mkdir -p "$DRILL/home/.codebuddy/.skills" "$DRILL/site"
 cp -R "$SITE/." "$DRILL/site/"          # 只读复制当前全局站点
 
