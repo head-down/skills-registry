@@ -22,7 +22,10 @@ src/
 │   ├── registry.ts        中心仓五类来源扫描与按 name 建索引
 │   ├── local-files.ts     state.json / aliases.json / lock.json / .skills.json 读取
 │   ├── status.ts          只读盘点与 status.json 契约
-│   └── override.ts        覆盖层记录读取与锚点渲染（见「T03 约定」）
+│   ├── override.ts        覆盖层记录读取与锚点渲染（见「T03 约定」）
+│   ├── deploy.ts          全局站点投射：差异规划、原子换入、state.json 记账（见「T04 约定」）
+│   ├── snapshot.ts        快照命名、整目录拷贝与按 (站点, 技能) 保留最近三份
+│   └── upstream-probe.ts  上游检查缝隙：默认 skipped，T05 在这里填真实检查
 └── generated/build-info.ts 由 scripts/build.mjs 在构建时写入，gitignore
 ```
 
@@ -156,6 +159,48 @@ renderOverride(skill: { name: string; dir: string }, record: OverrideRecord): Ov
 status 侧的判定：失配 → `override-stale`（留在 `skills[]`，人类输出给文件名 + 行号 + 近似锚点上下文，
 stderr 加一条 `override-stale` 告警）；套用成功且部署内容等于 `rendered_sha256` → `overridden`；
 套用成功但部署内容不同 → 沿用 T02 的 drifted/clean 口径。`only_on` 不含当前 target 时按「无覆盖层」处理，不判 stale。
+
+## T04 约定（sync 全局投射）
+
+- 范围：只投全局站点。`public` / `vendor` / 活跃 `fork` / `local` 进全局；`projects/` 与 `requires` 留给 T06。
+  `skill.json.targets` 不含 `codebuddy-global` 的技能不铺。
+- 差异四类（封闭）：`missing` / `updated` / `identical` / `blocked`。执行期失败不新增第五类：
+  `skills[].kind` 保留计划分类，`skills[].error` 非空，人类输出显示 `failed`。
+- 顺序固定，逐技能：渲染到 `<site>/.skills/tmp/<name>-<ts>/` → 逐文件 sha256 校验渲染结果 →
+  既有目标整目录复制进 `<site>/.skills/snapshots/deploy-<name>-<ts>/` → 删除目标 → rename 进目标。
+  任一步失败只影响该技能，临时目录清理，既有版本不动。
+- 目标位置是符号链接（含 junction）或不是目录：`blocked`（目标不是真实目录），不跟随、不删除，退出 1。
+- `identical` 零写入：不建快照、不改 `deployed_at` 与 `resolved_commit`；只有记录缺失或哈希过期时才补记账。
+- `blocked` 不投射、不删除、不写渲染：覆盖层失配保留上一个已部署版本，其它技能照常。
+- 覆盖层与 fork/项目同名属配置错误：规划前调用 `assertOverrideScopes` 直接退出 1，整轮不写盘。
+- `--force` 只影响只读 scope（`public` / `vendor`）的本地改动：默认 `blocked` 并提示，带 `--force` 先快照再覆盖。
+  `fork` / `local` 的本地改动本来就允许被覆盖，同样先快照。
+- `--dry-run` 只打印清单与退出码，不写任何字节（不建元数据目录、不建临时目录）。
+- 退出码：有 `blocked` 或执行失败 → 1；否则 0。逐技能结果走 stderr，人类摘要走 stdout；`--json` 时 stdout 只有结果对象。
+- 快照保留：每个 (站点, 技能) 最近 3 份，新快照落地后按目录名时间序修剪。快照永不进中心仓。
+- `probeUpstream(ctx)` 在 sync 开头调用（`ctx.dry_run` 标明本轮是否 dry-run，T05 必须据此不写盘）；
+  抛错时打印「上游检查跳过，按当前钉的版本继续」并继续。测试缝：`SKILLS_UPSTREAM_PROBE=throw`。
+
+### state.json 条目（T04 写入的字段）
+
+```json
+{
+  "target": "codebuddy-global",
+  "path": "<部署目录>/<name>",
+  "owner": "<pack>/<name> | null",
+  "origin": { "type": "public|vendor|fork|local" }
+            | { "type": "override", "override": "overrides/<name>/override.json", "scope": "public|vendor" },
+  "resolved_commit": "<中心仓 HEAD 的 7 位短 sha> | null",
+  "deployed_at": "<ISO>",
+  "deployed_files": ["SKILL.md"],
+  "source_sha256": { "SKILL.md": "sha256:..." },
+  "rendered_sha256": { "SKILL.md": "sha256:..." },
+  "last_restore": null
+}
+```
+
+无覆盖层时 `source_sha256` 与 `rendered_sha256` 相同；正常部署把 `last_restore` 置空，`identical` 修补时保留。
+`last_clean_sync` 只在整轮无 blocked/失败且确实有写入（或此前没有记录）时更新。
 
 ## dashboard（T12 定稿）
 

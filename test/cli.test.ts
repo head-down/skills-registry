@@ -111,7 +111,8 @@ test("已识别但未实现的命令以 1 退出，提示尚未实现且不打�
   const world = createWorld();
   t.after(() => world.dispose());
 
-  for (const name of COMMAND_NAMES.filter((command) => command !== "status" && command !== "dashboard")) {
+  const implemented = new Set(["status", "sync", "dashboard"]);
+  for (const name of COMMAND_NAMES.filter((command) => !implemented.has(command))) {
     const result = world.run([name]);
     assert.equal(result.code, 1, `命令 ${name} 的退出码`);
     assert.match(result.stderr, /尚未实现/, `命令 ${name} 的提示`);
