@@ -11,8 +11,9 @@ import {
   type SnapshotRecord,
 } from "./local-files.js";
 import { GLOBAL_TARGET, expandPath, findProjectRoot, globalSite, isDirectory, loadConfig, projectSite, type Site } from "./sites.js";
-import { readRegistry, targetsGlobal, type RegistryIndex, type RegistrySkill } from "./registry.js";
+import { readRegistry, targetsGlobal, type RegistrySkill } from "./registry.js";
 import {
+  assertOverrideScopes,
   overrideAppliesOn,
   readOverrides,
   renderOverride,
@@ -138,7 +139,7 @@ export function computeStatus(options: { cwd: string; home: string }): StatusRun
     project: projectName,
   });
   const overrides = readOverrides(registryRoot);
-  assertOverrideScopes(index, overrides);
+  assertOverrideScopes(overrides, index);
   const lock = readLock(registryRoot);
   const aliases = readAliases(registryRoot);
 
@@ -404,34 +405,6 @@ function skillLines(entry: BuiltSkill): string[] {
     }
   }
   return lines;
-}
-
-/** 覆盖层只对只读 scope 生效；fork 与覆盖层互斥，同时存在是硬错，不猜优先级。 */
-function assertOverrideScopes(index: RegistryIndex, overrides: Map<string, OverrideRecord>): void {
-  for (const [name, record] of overrides) {
-    const forks = index.skills.filter((skill) => skill.scope === "fork" && skill.name === name);
-    if (forks.length > 0) {
-      const variants = forks.map((skill) => `forks/${skill.name}@${skill.variant ?? ""}`).join("、");
-      throw new CliError(
-        `${record.path} 与 ${variants} 同名：同一技能上覆盖层与 fork 只能存在一种，请删除其一`,
-      );
-    }
-
-    const resolved = index.byName.get(name);
-    if (resolved !== undefined) {
-      if (resolved.scope !== "public" && resolved.scope !== "vendor") {
-        throw new CliError(`${record.path} 指向 ${resolved.scope} 技能 ${name}：覆盖层只对 public / vendor 生效`);
-      }
-      continue;
-    }
-
-    const project = index.skills.find((skill) => skill.scope === "project" && skill.name === name);
-    if (project !== undefined) {
-      throw new CliError(
-        `${record.path} 指向项目 ${project.project ?? ""} 的技能 ${name}：覆盖层只对 public / vendor 生效`,
-      );
-    }
-  }
 }
 
 function scanSkillNames(deployDir: string): Set<string> {
