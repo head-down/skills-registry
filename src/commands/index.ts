@@ -1,6 +1,11 @@
+import { command as adoptCommand } from "./adopt.js";
 import { command as checkCommand } from "./check.js";
 import { command as dashboardCommand } from "./dashboard.js";
+import { command as lintCommand } from "./lint.js";
 import { placeholderCommand } from "./placeholder.js";
+import { command as pruneCommand } from "./prune.js";
+import { command as restoreCommand } from "./restore.js";
+import { command as snapshotsCommand } from "./snapshots.js";
 import { command as statusCommand } from "./status.js";
 import { command as syncCommand } from "./sync.js";
 import { command as upgradeCommand } from "./upgrade.js";
@@ -15,13 +20,13 @@ export const COMMANDS: readonly Command[] = [
   statusCommand,
   checkCommand,
   dashboardCommand,
-  placeholderCommand("lint", "对技能目录跑机械检查", "T07"),
-  placeholderCommand("adopt", "把项目技能升格为中心仓资产", "T07"),
+  lintCommand,
+  adoptCommand,
   placeholderCommand("unadopt", "撤销一次采纳", "T08"),
   placeholderCommand("fork", "生成自有变体", "T09"),
   placeholderCommand("collect", "把部署目录的改动收回中心仓", "T09"),
   upgradeCommand,
-  placeholderCommand("restore", "用快照恢复部署目录", "T10"),
-  placeholderCommand("snapshots", "列举或回收快照", "T10"),
-  placeholderCommand("prune", "把站点上不该存在的技能移入回收区", "T11"),
+  restoreCommand,
+  snapshotsCommand,
+  pruneCommand,
 ];

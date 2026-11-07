@@ -1,6 +1,6 @@
 import { cpSync, existsSync, mkdirSync, readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { readSnapshots } from "./local-files.js";
+import { readSnapshots, type SnapshotRecord } from "./local-files.js";
 
 /** 每个 (站点, 技能) 保留的最近快照份数。 */
 export const SNAPSHOT_KEEP = 3;
@@ -35,6 +35,22 @@ export function uniqueSnapshotTimestamp(
 
 export function snapshotDir(metaDir: string, reason: string, name: string, ts: string): string {
   return join(metaDir, "snapshots", `${reason}-${name}-${ts}`);
+}
+
+/**
+ * 整树快照：站点上全部技能目录一份拷贝，命名 `prune-<ts>`（没有 name）。
+ * 时间戳由调用方选好，保证同一个 ts 同时用于整树快照与回收区批次。
+ */
+export function createTreeSnapshot(
+  metaDir: string,
+  reason: string,
+  ts: string,
+  sourceDir: string,
+): string {
+  const target = join(metaDir, "snapshots", `${reason}-${ts}`);
+  mkdirSync(join(metaDir, "snapshots"), { recursive: true });
+  cpSync(sourceDir, target, { recursive: true });
+  return `${reason}-${ts}`;
 }
 
 /** 整目录拷贝一份快照；不做 diff，技能目录本身很小。 */
@@ -82,4 +98,36 @@ export function listSnapshotDirs(metaDir: string): string[] {
     .filter((entry) => entry.isDirectory())
     .map((entry) => entry.name)
     .sort();
+}
+
+/** 目录名还原：<reason>-<name>-<ts>；整树快照没有 name（prune-<ts>）。 */
+export function snapshotDirName(record: SnapshotRecord): string {
+  return record.name === null
+    ? `${record.reason}-${record.ts}`
+    : `${record.reason}-${record.name}-${record.ts}`;
+}
+
+/**
+ * 按 (站点, 技能) 保留最近 keep 份；整树快照（name 为 null）按站点单独成组。
+ * 与 pruneSnapshots 的区别：这里按目录名时间序组内裁剪，供 snapshots gc 显式调用。
+ */
+export function trimSnapshots(metaDir: string, site: string, keep: number): string[] {
+  const groups = new Map<string, SnapshotRecord[]>();
+  for (const record of readSnapshots(metaDir, site)) {
+    const key = record.name ?? "";
+    const group = groups.get(key) ?? [];
+    group.push(record);
+    groups.set(key, group);
+  }
+
+  const removed: string[] = [];
+  for (const group of groups.values()) {
+    group.sort((left, right) => left.ts.localeCompare(right.ts)
+      || snapshotDirName(left).localeCompare(snapshotDirName(right)));
+    for (const record of group.slice(0, Math.max(0, group.length - keep))) {
+      rmSync(join(metaDir, "snapshots", snapshotDirName(record)), { recursive: true, force: true });
+      removed.push(snapshotDirName(record));
+    }
+  }
+  return removed.sort();
 }

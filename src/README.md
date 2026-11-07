@@ -191,7 +191,7 @@ stderr 加一条 `override-stale` 告警）；套用成功且部署内容等于 
   "path": "<部署目录>/<name>",
   "owner": "<pack>/<name> | null",
   "origin": { "type": "public|vendor|fork|local" }
-            | { "type": "override", "override": "overrides/<name>/override.json", "scope": "public|vendor" },
+            | { "type": "override", "override": "overrides/<name>/override.json" },
   "resolved_commit": "<中心仓 HEAD 的 7 位短 sha> | null",
   "deployed_at": "<ISO>",
   "deployed_files": ["SKILL.md"],
@@ -238,6 +238,22 @@ stderr 加一条 `override-stale` 告警）；套用成功且部署内容等于 
 - sync 的上游缝（`lib/upstream-probe.ts`）：开头检查一次，`--dry-run` 只读已有观测、不联网不写盘；
   网络失败抛给 sync，打印「上游检查跳过（网络失败），按当前钉的版本继续」并照常投射；
   有更新时非 TTY 只打印提示并按旧版继续，TTY 下二选一（默认仍用旧版，选 1 走 upgrade 内核）。
+## T07 约定（lint 与 adopt）
+
+- `lint <path>` 六类硬错，任一命中退出 1 并逐条打印 `文件:行号 规则 说明`；没有 `--force`，未知选项即用法错误 2。
+  六类：绝对路径（盘符、`/d/`、常见 POSIX 根）、本机专属路径（`~/`、`.skills-cache`、`.codebuddy/`）、
+  用户名/主机名/内网地址（SSH URL、内网 TLD、RFC1918、`DESKTOP-` 主机名）、密钥模式（`sk-`、`ghp_`、`AKIA`、
+  `key=value` 长串）、缺 frontmatter 或缺 name/description、frontmatter name 与目录名不一致。
+  `src/lib/lint.ts` 是唯一实现，adopt 复用同一函数（不另写一套门）。
+- `adopt <path> --to public|projects/<n>|vendor/<pack>`：先 `requireCleanRegistry`，再按源目录名跑 lint，然后
+  同 scope 撞名（含目标目录已存在）拒绝、跨 scope 撞名必须 `--shadow`（把 `{name, scope}` 写进 `skill.json.shadows`）。
+- 默认三件事同一次完成：拷进 registry（`skill.json` 记 `scope`/`adopted.from`）、项目 `.skills.json` 的
+  `requires` 加 `{name, mode: "global"}`（缺文件则建，含 `project`）、删项目副本；`--no-bind` 只入库。
+  采纳前用 `createSnapshot(metaDir, "adopt", name, dir)` 落 `adopt-<name>-<ts>`，T08 靠它还原。
+- vendor 必须带 `--upstream <host/pack>` 与 `--pinned <ref>`（缺即用法错误 2），`lock.json` 条目由
+  `repo_url = https://<host/pack>`、逐文件哈希合成的 `content_hash`、`skill_subset` 组成。
+- 一个采纳一个 commit（`adopt: <name> from <project>`）；提交失败不回滚，报「文件已落盘未提交」，重跑按
+  `skill.json.adopted.from` 识别为续做。
 
 ## dashboard（T12 定稿）
 

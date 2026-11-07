@@ -13,11 +13,8 @@ import {
   parseVersion,
   readUpstream,
   runCheck,
-  upstreamFilePath,
   upstreamSkillNames,
   upstreamSkillRoot,
-  writeUpstream,
-  type UpstreamObservation,
 } from "./upstream.js";
 
 export type Direction = "upgrade" | "rollback" | "noop";
@@ -390,6 +387,3 @@ function packMap(raw: Record<string, unknown>): Record<string, Record<string, un
   }
   return packs;
 }
-
-/** 观测文件的路径给命令层复用（check --json 之外的地方也可能要读）。 */
-export { upstreamFilePath, writeUpstream, type UpstreamObservation };
