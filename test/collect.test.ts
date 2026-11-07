@@ -6,7 +6,9 @@ import { test } from "node:test";
 import {
   deploySkill,
   globalDeployDir,
+  hashMap,
   projectDeployDir,
+  projectMetaDir,
   readStatus,
   skillFiles,
   writeConfig,
@@ -187,6 +189,67 @@ test("collect --project 收回项目自有技能", (t) => {
   assert.equal(lastCommit(world), "collect: demo");
   assert.equal(registryJson(world, "projects/mine/demo/skill.json").scope, "project");
 });
+
+const REFERENCE_ORIGINS: Record<string, unknown>[] = [
+  { type: "vendor" },
+  { type: "public" },
+  { type: "fork" },
+  { type: "local" },
+  { type: "override", override: "overrides/demo/override.json" },
+];
+
+/** 项目站点上的一份引用副本：origin 记源技能的身份，只有 project 才是项目自有。 */
+function projectReference(world: World, origin: Record<string, unknown>): string {
+  writeConfig(world);
+  vendorDemo(world);
+  writeProjectManifest(world, {
+    project: "mine",
+    registry: world.registry,
+    requires: [{ name: "demo", mode: "project" }],
+  });
+
+  const deployed = skillFiles("demo", { scope: "vendor", targets: ["codebuddy-global"] }, "引用第一版。\n");
+  const deployDir = deploySkill(projectDeployDir(world), "demo", deployed);
+  writeJson(join(projectMetaDir(world), "state.json"), {
+    schema_version: 1,
+    site: "mine",
+    last_clean_sync: null,
+    skills: {
+      demo: {
+        target: "project:mine",
+        path: deployDir,
+        owner: "acme/demo",
+        origin,
+        resolved_commit: null,
+        deployed_at: "2026-11-07T10:15:00+08:00",
+        deployed_files: Object.keys(deployed).sort(),
+        source_sha256: hashMap(deployed),
+        rendered_sha256: hashMap(deployed),
+        last_restore: null,
+      },
+    },
+  });
+  return deployDir;
+}
+
+for (const origin of REFERENCE_ORIGINS) {
+  test(`collect --project 把 origin.type=${String(origin.type)} 的项目副本当引用拒绝`, (t) => {
+    const world = createWorld();
+    t.after(() => world.dispose());
+    const deployDir = projectReference(world, origin);
+    const before = commitCount(world);
+    const edited = "---\nname: demo\ndescription: 演示技能\n---\n\n引用被顺手改了。\n";
+    writeFileSync(join(deployDir, "SKILL.md"), edited);
+
+    const result = world.run(["collect", "--project"], { cwd: world.project });
+
+    assert.equal(result.code, 1);
+    assert.match(result.stderr, /引用只读，改请 fork/);
+    assert.equal(commitCount(world), before);
+    assert.doesNotMatch(registryText(world, "vendor/acme/demo/SKILL.md"), /引用被顺手改了/);
+    assert.equal(readFileSync(join(deployDir, "SKILL.md"), "utf8"), edited);
+  });
+}
 
 test("collect 在没有部署记录时给出可读错误", (t) => {
   const world = createWorld();
