@@ -34,7 +34,7 @@ export type DiffKind = "missing" | "updated" | "identical" | "blocked";
 
 export type SkillOrigin =
   | { type: "public" | "vendor" | "fork" | "project" | "local" }
-  | { type: "override"; override: string; scope: "public" | "vendor" };
+  | { type: "override"; override: string };
 
 export interface SyncOutcome {
   name: string;
@@ -361,7 +361,8 @@ function sameEntry(left: StateSkill | undefined, right: StateSkill): boolean {
 function originOf(skill: RegistrySkill, record: OverrideRecord | undefined): SkillOrigin {
   if (record !== undefined && overrideAppliesOn(record, GLOBAL_TARGET)
     && (skill.scope === "public" || skill.scope === "vendor")) {
-    return { type: "override", override: record.path, scope: skill.scope };
+    // 与 T03 定稿的形状一致：只记「来自覆盖层」与记录路径，scope 由中心仓现状提供。
+    return { type: "override", override: record.path };
   }
   if (skill.scope === "public" || skill.scope === "vendor" || skill.scope === "fork"
     || skill.scope === "project" || skill.scope === "local") {
