@@ -25,7 +25,9 @@ src/
 │   ├── override.ts        覆盖层记录读取与锚点渲染（见「T03 约定」）
 │   ├── deploy.ts          全局站点投射：差异规划、原子换入、state.json 记账（见「T04 约定」）
 │   ├── snapshot.ts        快照命名、整目录拷贝与按 (站点, 技能) 保留最近三份
-│   └── upstream-probe.ts  上游检查缝隙：默认 skipped，T05 在这里填真实检查
+│   ├── upstream.ts        上游观测（ls-remote、tag 语义序、upstream.json、取件缓存）
+│   ├── pack-upgrade.ts    升级/回滚内核：取件、方向判定、改 lock、替换 vendor、提交与注记 tag
+│   └── upstream-probe.ts  上游检查缝隙：sync 开头调用，dry-run 不写盘
 └── generated/build-info.ts 由 scripts/build.mjs 在构建时写入，gitignore
 ```
 
@@ -201,6 +203,41 @@ stderr 加一条 `override-stale` 告警）；套用成功且部署内容等于 
 
 无覆盖层时 `source_sha256` 与 `rendered_sha256` 相同；正常部署把 `last_restore` 置空，`identical` 修补时保留。
 `last_clean_sync` 只在整轮无 blocked/失败且确实有写入（或此前没有记录）时更新。
+
+## T05 约定（上游观测、held/behind、upgrade 与回滚）
+
+- 观测文件：`~/.codebuddy/.skills/upstream.json`，形状
+  `{ schema_version: 1, packs: { <pack>: { checked_at, latest_ref, latest_commit, added[], removed[], changed_files } } }`。
+  它只是观测值：不提交、不写意图，随时过期；status 只读它，永不联网。
+- `check [--offline]`：每个包各跑一次 `git ls-remote --tags` 与 `git ls-remote <url> refs/heads/main`，
+  均带 10s 超时并关闭交互式凭据提示。任一失败 → stderr「查不到」并以 1 退出，**绝不把失败写成「最新」**；
+  成功观测按包合并进 upstream.json（失败包保留旧观测）。
+- `--offline` 只读已有观测，不联网、不改字节；没有观测的包打印「无观测」，退出 0。
+- `latest_ref` 选取：tag 名能解析成 `vX.Y.Z`（也接受 `X.Y.Z`）的里面取版本最高者，语义序比较、预发布低于正式；
+  没有任何版本 tag 时退回主干头，`latest_ref: "main"`、`latest_commit` 取 `refs/heads/main`。
+- `added` / `removed`：上游树里的技能名与 `lock.skill_subset` 求差；`changed_files` 是 subset 里上游这一侧
+  与中心仓 vendor 内容不同的文件数（本地多出来的文件不算）。取树走 `~/.codebuddy/.skills-cache/<pack>/<ref>/`，
+  缓存保留最近 3 个 ref，只做取件、不参与任何判定，随时可删。
+- status 的四个上游词只由 `lock.json` + `upstream.json` 推出，没有观测一个都不产生：
+  - `held`：`lock.hold` 存在；不告警，人类输出一行 `held at <ref>（上游已有 <latest>）`。
+  - `behind`：无 hold 且 `resolved_ref != latest_ref`；stderr 告警 `<name> 落后上游（旧 → 新）`。
+  - `diverged`：drifted 且 behind。
+  - `baseline-behind`：fork 的 `derived_from.commit` 与上游最新 commit 不同；只提示、不告警不阻断。
+  - 优先级：override-stale > held > behind/diverged > overridden/drifted/clean；missing 不被 behind 覆盖。
+- `upgrade <pack> [--to <ref>]`：`--to` 缺省时用最近观测的 `latest_ref`（没有观测就先联机 check 一次）。
+  ref 解析顺序固定：**中心仓已有注记 tag `vendor/<pack>@<ref>` → 本地取件缓存 → 联机取上游**；三者皆无 → 退出 1
+  并报「拿不到 <pack>@<ref>」，绝不退化成最新版。
+- 方向判定：目标 commit 是当前 commit 的祖先 → 回滚（自动写 `lock.hold = { ref, since: YYYY-MM-DD }`）；
+  当前是目标的祖先 → 升级，升到 `latest_ref` 时清空 hold。仓库不可用或提交不在浅克隆里时退回版本号比较，
+  两者都不成立就拒绝并说明。
+- 一次 upgrade = 改 lock（`version` / `resolved_ref` / `resolved_commit` / `content_hash`，`skill_subset` 保持）+
+  只替换 `vendor/<pack>/<skill_subset>` + 复用 sync 内核投射（不再重复探针）+ 一个 commit +
+  在升级 commit 上打注记 tag `vendor/<pack>@<ref>`（注记里带 `upstream-commit: <sha>`，回滚不必联网）。
+  提交信息 `upgrade: <pack> <旧> → <新>`，回滚追加 ` (hold)`；目标与当前相同则 noop，不产生提交。
+- 前置 `requireCleanRegistry`：工作区不干净直接退出 1，一个字节都不写；提交失败报「已落盘但未提交」。
+- sync 的上游缝（`lib/upstream-probe.ts`）：开头检查一次，`--dry-run` 只读已有观测、不联网不写盘；
+  网络失败抛给 sync，打印「上游检查跳过（网络失败），按当前钉的版本继续」并照常投射；
+  有更新时非 TTY 只打印提示并按旧版继续，TTY 下二选一（默认仍用旧版，选 1 走 upgrade 内核）。
 
 ## dashboard（T12 定稿）
 

@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -11,6 +12,37 @@ export function hashMap(files: Record<string, string>): Record<string, string> {
     out[path] = `sha256:${createHash("sha256").update(normalized, "utf8").digest("hex")}`;
   }
   return out;
+}
+
+/** 在上游仓库里跑一条 git 命令并返回 stdout（测试自己算期望值，不经被测代码）。 */
+export function gitOutput(dir: string, args: string[]): string {
+  const result = spawnSync("git", ["-c", "commit.gpgsign=false", ...args], { cwd: dir, encoding: "utf8" });
+  if (result.status !== 0) throw new Error(`git ${args.join(" ")} 失败：${result.stderr}`);
+  return result.stdout ?? "";
+}
+
+/** 上游仓库里某个 ref 的完整 commit sha。 */
+export function upstreamSha(world: World, ref: string): string {
+  return gitOutput(world.upstream, ["rev-parse", ref]).trim();
+}
+
+export function writeLock(world: World, packs: Record<string, unknown>): void {
+  writeJson(join(world.registry, "lock.json"), { schema_version: 1, packs });
+}
+
+/** 把中心仓当前改动提交掉：会改中心仓的命令都要求干净工作区。 */
+export function commitRegistry(world: World, message = "chore: fixture"): string {
+  gitOutput(world.registry, ["add", "-A"]);
+  gitOutput(world.registry, ["commit", "-q", "-m", message]);
+  return gitOutput(world.registry, ["rev-parse", "HEAD"]).trim();
+}
+
+export function upstreamPath(world: World): string {
+  return join(globalMetaDir(world), "upstream.json");
+}
+
+export function readUpstream(world: World): Record<string, unknown> {
+  return JSON.parse(readFileSync(upstreamPath(world), "utf8")) as Record<string, unknown>;
 }
 
 export function globalDeployDir(world: World): string {

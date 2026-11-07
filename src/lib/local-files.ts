@@ -32,8 +32,15 @@ export interface AliasEntry {
 }
 
 export interface LockPack {
+  repo_url?: string;
+  host?: string;
+  package_type?: string;
   version?: string;
   resolved_ref?: string;
+  resolved_commit?: string;
+  content_hash?: string;
+  skill_subset?: string[];
+  declared_license?: string;
   hold?: { ref?: string; since?: string };
 }
 
@@ -135,8 +142,15 @@ export function readLock(registryRoot: string | null): LockFile | null {
       const entry = value as Record<string, unknown>;
       const hold = entry.hold;
       packs[pack] = {
+        repo_url: typeof entry.repo_url === "string" ? entry.repo_url : undefined,
+        host: typeof entry.host === "string" ? entry.host : undefined,
+        package_type: typeof entry.package_type === "string" ? entry.package_type : undefined,
         version: typeof entry.version === "string" ? entry.version : undefined,
         resolved_ref: typeof entry.resolved_ref === "string" ? entry.resolved_ref : undefined,
+        resolved_commit: typeof entry.resolved_commit === "string" ? entry.resolved_commit : undefined,
+        content_hash: typeof entry.content_hash === "string" ? entry.content_hash : undefined,
+        skill_subset: stringArray(entry.skill_subset),
+        declared_license: typeof entry.declared_license === "string" ? entry.declared_license : undefined,
         hold: hold !== null && typeof hold === "object" && !Array.isArray(hold)
           ? {
             ref: typeof (hold as Record<string, unknown>).ref === "string"

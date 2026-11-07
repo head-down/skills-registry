@@ -406,7 +406,7 @@ test("上游检查抛错时只提示并继续，不阻断投射", (t) => {
   const result = world.run(["sync"], { env: world.env({ SKILLS_UPSTREAM_PROBE: "throw" }) });
 
   assert.equal(result.code, 0, result.stderr);
-  assert.match(result.stderr, /上游检查跳过，按当前钉的版本继续/);
+  assert.match(result.stderr, /上游检查跳过（网络失败），按当前钉的版本继续/);
   assert.ok(existsSync(join(globalDeployDir(world), "fresh", "SKILL.md")));
 });
 
