@@ -46,8 +46,12 @@ export interface OverrideDiagnostic {
 export interface RenderedOverride {
   ok: true;
   record: string;
-  /** 渲染后的全部文件内容（相对路径 → LF 文本）。 */
-  files: Record<string, string>;
+  /**
+   * 渲染后的全部文件：edits 命中的文件按新文本写，其余文件按原字节原样返回。
+   * 用 Buffer 而不是字符串：技能目录里可以有二进制附件（图片、字体），
+   * 一旦经过 UTF-8 解码再编码就会被改写。
+   */
+  files: Map<string, Buffer>;
   changed_files: string[];
   source_sha256: Record<string, string>;
   rendered_sha256: Record<string, string>;
@@ -122,12 +126,14 @@ export function renderOverride(
   record: OverrideRecord,
 ): OverrideRenderResult {
   const source = readSkillFiles(skill.dir);
-  const files: Record<string, string> = { ...source };
+  // 只在文本副本上改锚点；未命中的文件最后按原始字节写回。
+  const texts = new Map<string, string>();
+  for (const [file, entry] of source) texts.set(file, entry.text);
   const diagnostics: OverrideDiagnostic[] = [];
 
   for (const edit of record.edits) {
     const file = normalizeFile(edit.file);
-    const current = files[file];
+    const current = texts.get(file);
     if (current === undefined) {
       diagnostics.push({
         file,
@@ -168,18 +174,30 @@ export function renderOverride(
     }
 
     const position = positions[0] ?? 0;
-    files[file] = current.slice(0, position) + edit.replace + current.slice(position + edit.find.length);
+    texts.set(file, current.slice(0, position) + edit.replace + current.slice(position + edit.find.length));
   }
 
   if (diagnostics.length > 0) return { ok: false, record: record.path, diagnostics };
+
+  const files = new Map<string, Buffer>();
+  const changed: string[] = [];
+  for (const [file, entry] of source) {
+    const text = texts.get(file) ?? entry.text;
+    if (text === entry.text) {
+      files.set(file, entry.bytes);
+      continue;
+    }
+    files.set(file, Buffer.from(text, "utf8"));
+    changed.push(file);
+  }
 
   return {
     ok: true,
     record: record.path,
     files,
-    changed_files: Object.keys(files).filter((file) => files[file] !== source[file]).sort(),
+    changed_files: changed.sort(),
     source_sha256: hashFiles(source),
-    rendered_sha256: hashFiles(files),
+    rendered_sha256: hashBuffers(files),
   };
 }
 
@@ -218,13 +236,20 @@ function readRecord(path: string, relative: string): OverrideRecord {
   };
 }
 
-function readSkillFiles(dir: string): Record<string, string> {
-  const files: Record<string, string> = {};
+interface SkillFile {
+  /** 原始字节：未命中的文件按它写回，二进制附件绝不经过字符串。 */
+  bytes: Buffer;
+  /** 锚点匹配用的文本：UTF-8 解码后把 CRLF 归一为 LF。 */
+  text: string;
+}
+
+function readSkillFiles(dir: string): Map<string, SkillFile> {
+  const files = new Map<string, SkillFile>();
   walk(dir, "", files);
   return files;
 }
 
-function walk(root: string, relative: string, files: Record<string, string>): void {
+function walk(root: string, relative: string, files: Map<string, SkillFile>): void {
   const current = relative === "" ? root : join(root, relative);
   const entries = readdirSync(current, { withFileTypes: true })
     .sort((left, right) => left.name.localeCompare(right.name));
@@ -235,15 +260,20 @@ function walk(root: string, relative: string, files: Record<string, string>): vo
       continue;
     }
     if (!entry.isFile()) continue;
-    files[child] = readFileSync(join(root, child), "utf8").replace(/\r\n/g, "\n");
+    const bytes = readFileSync(join(root, child));
+    files.set(child, { bytes, text: bytes.toString("utf8").replace(/\r\n/g, "\n") });
   }
 }
 
-function hashFiles(files: Record<string, string>): Record<string, string> {
+function hashFiles(files: Map<string, SkillFile>): Record<string, string> {
   const hashes: Record<string, string> = {};
-  for (const [file, content] of Object.entries(files)) {
-    hashes[file] = hashBuffer(Buffer.from(content, "utf8"));
-  }
+  for (const [file, entry] of files) hashes[file] = hashBuffer(entry.bytes);
+  return hashes;
+}
+
+function hashBuffers(files: Map<string, Buffer>): Record<string, string> {
+  const hashes: Record<string, string> = {};
+  for (const [file, bytes] of files) hashes[file] = hashBuffer(bytes);
   return hashes;
 }
 
