@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { CliError } from "./errors.js";
 import { hashBuffer } from "./hash.js";
 import { readJsonFile } from "./json.js";
+import type { RegistryIndex } from "./registry.js";
 import { isDirectory } from "./sites.js";
 
 /**
@@ -82,6 +83,37 @@ export function readOverrides(registryRoot: string | null): Map<string, Override
 /** only_on 为空表示所有站点；非空时站点名必须在列表里才套用。 */
 export function overrideAppliesOn(record: OverrideRecord, target: string): boolean {
   return record.only_on.length === 0 || record.only_on.includes(target);
+}
+
+/**
+ * 覆盖层只对只读 scope 生效；fork 与覆盖层互斥，同时存在是硬错，不猜优先级。
+ * 读盘类命令（status / sync）共用这一处判定，避免各写一套。
+ */
+export function assertOverrideScopes(overrides: Map<string, OverrideRecord>, index: RegistryIndex): void {
+  for (const [name, record] of overrides) {
+    const forks = index.skills.filter((skill) => skill.scope === "fork" && skill.name === name);
+    if (forks.length > 0) {
+      const variants = forks.map((skill) => `forks/${skill.name}@${skill.variant ?? ""}`).join("、");
+      throw new CliError(
+        `${record.path} 与 ${variants} 同名：同一技能上覆盖层与 fork 只能存在一种，请删除其一`,
+      );
+    }
+
+    const resolved = index.byName.get(name);
+    if (resolved !== undefined) {
+      if (resolved.scope !== "public" && resolved.scope !== "vendor") {
+        throw new CliError(`${record.path} 指向 ${resolved.scope} 技能 ${name}：覆盖层只对 public / vendor 生效`);
+      }
+      continue;
+    }
+
+    const skill = index.skills.find((entry) => entry.scope === "project" && entry.name === name);
+    if (skill !== undefined) {
+      throw new CliError(
+        `${record.path} 指向项目 ${skill.project ?? ""} 的技能 ${name}：覆盖层只对 public / vendor 生效`,
+      );
+    }
+  }
 }
 
 /** 输入技能目录 + 覆盖层记录；成功给渲染内容与双哈希，失配给诊断且不给内容。 */

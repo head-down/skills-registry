@@ -147,6 +147,7 @@ T04（投射）直接调用 `src/lib/override.ts`，不要自己再实现一遍�
 ```ts
 readOverrides(registryRoot: string | null): Map<string, OverrideRecord>
 overrideAppliesOn(record: OverrideRecord, target: string): boolean   // only_on 为空 = 全站点
+assertOverrideScopes(overrides, index): void   // fork/project 冲突硬错，sync 也须先调它
 renderOverride(skill: { name: string; dir: string }, record: OverrideRecord): OverrideRenderResult
 // ok: true  → { files, changed_files, source_sha256, rendered_sha256 }（逐文件内容 + 双哈希）
 // ok: false → { diagnostics }（无内容：不投射、不删除、保留上一个已部署版本）
