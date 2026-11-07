@@ -1,6 +1,6 @@
 # Skills Registry 设计方案（v2）
 
-> 状态：已冻结，待实现
+> 状态：已冻结，一期已实现
 > 决策来源：地图「CodeBuddy 技能资产库与按需分发」的 12 张票（2026-11-06 → 2026-11-07）
 > 环境：Windows 11，CodeBuddy 单环境
 > 目标：一个中心仓作为唯一真相源，把技能**装得下来、改得下去、退得回去**
@@ -544,7 +544,7 @@ skills upgrade <pack> [--to <ref>]
 ```bash
 # 分发
 skills sync [--dry-run] [--force]              # 惰性查上游 → 逐技能原子投射
-skills status [--json] [--check]               # 永不联网；落盘 status.json
+skills status [--json]                         # 永不联网；落盘 status.json
 skills check [--offline]                       # 手动触发同一段检测逻辑
 skills dashboard -o <path>                     # 生成自包含静态 HTML
 skills lint <path>                             # adopt 的硬门；也用于入仓前自检
@@ -568,7 +568,7 @@ skills prune [--apply] [--purge] [--yes]
 
 约束：
 
-- `status` 离线、幂等、绝不联网；联网只发生在 `sync` / `check`。
+- `status` 离线、幂等、绝不联网；主动查上游只发生在 `sync` / `check`。`upgrade` 仅在中心仓与取件缓存都没有目标 ref 时按 `lock.repo_url` 回源取件（§9）。
 - 会改 registry 的命令（`adopt` / `unadopt` / `upgrade`）前置条件都是**工作区干净加一次一个 commit**。
 - 破坏性命令（`unadopt` / `prune`）默认打印计划并要求确认；非 TTY 必须显式 `--yes`。
 
@@ -620,7 +620,10 @@ skills prune [--apply] [--purge] [--yes]
 - 状态词分两层（§0.4）：技能生命周期进 `skills[].status`（封闭枚举），库存异常进 `orphans[]` / `declined[]`。
 - 稳定性承诺：**只增不删**；删字段或改语义升 major。
 - 每个 `.skills.json` 的解析结果、`broken-ref`、`shadowed` 列表都在 `projects[]` 里，看板不需要自己算。
-- `skills[]` 同时收全局与项目站点的受管技能，`site` 区分是哪一份；项目站点的 `mode: project` 引用与自有技能也在这里报生命周期词。
+- `skills[]` 同时收全局与项目站点的受管技能，`skills[].site` 取 `global` 或项目名；同一个技能在两个站点各有一条记录。项目站点的 `mode: project` 引用与自有技能也在这里报生命周期词。
+- `orphans[].kind` 封闭三值：`orphan` / `shadowed` / `zombie`；`declined` 单独成表，不进 `orphans[]`。
+- `projects[].broken_ref[]` 的元素是对象 `{ "name": "...", "alias_candidates": ["..."] }`，`alias_candidates` 可为空数组；`declined` 只在顶层，不重复进项目视图。
+- 部署事实 `state.json.skills[].origin`（§3.5）固定四种形状之一：`{ "type": "public|vendor|fork|local" }`、`{ "type": "override", "override": "overrides/<name>/override.json" }`、`{ "type": "project" }`、`{ "type": "reference" }`。status 不重复输出它；看板与 `collect` 按它判来源。
 
 ## 14. 技术栈落地
 
@@ -714,21 +717,19 @@ CLI 第一次真正写盘前，三条全过：
 
 ## 16. 验收清单
 
-- [ ] `status` 全绿：无 drift / behind / diverged / orphan；`held` 与 `baseline-behind` 属预期
-- [ ] 站点清单与 registry 一致：39 → 28（26 vendor 加 2 public）
+- [ ] `status` 全绿：无 drift / behind / diverged / orphan；`held` 与 `baseline-behind` 属预期（迁移 runbook §2 第 ①–④ 批完成后，按 runbook §3.2 验收）
+- [ ] 站点清单与 registry 一致：39 → 28（26 vendor 加 2 public）（迁移 runbook §2 第 ③ 批完成后验收）
 - [ ] 回环：改一个 `fork` → `collect` → commit → 另一处 `sync` 可见
 - [ ] 引用：`mode: global` 不写项目目录；`mode: project` 拷进项目并记账；删源报 `broken-ref`
-- [ ] 覆盖层：`implement` 的 `/my-code-review` 由 override 渲染；故意改坏锚点 → `override-stale` 且只阻断该技能
+- [ ] 覆盖层：`implement` 的 `/my-code-review` 由 override 渲染；故意改坏锚点 → `override-stale` 且只阻断该技能（渲染与阻断行为由测试覆盖；真实 `implement` 的覆盖层在迁移 runbook §2 第 ① 批后登记，§3.2 验收）
 - [ ] 上游：`check` 不上网也能出结论（带 `checked_at`）；`sync` 离线不阻断；`upgrade --to v1.3.1` 写 `hold` 且 `status` 显示 `held`
-- [ ] 真调用：让 agent 实际跑一次 `teach` 与 `my-code-review`（验证加载，不只看文件在）
-- [ ] 回滚演练：删投射目录 → `restore` → 技能可用；`prune --apply` 后能从 `trash/` 捞回
+- [ ] 真调用：让 agent 实际跑一次 `teach` 与 `my-code-review`（验证加载，不只看文件在）（迁移 runbook §2 第 ② 批后、§3.2）
+- [ ] 回滚演练：删投射目录 → `restore` → 技能可用；`prune --apply` 后能从 `trash/` 捞回（迁移 runbook §3.3）
 - [ ] `status.json` 能被看板直接读：`schema_version` 加全部枚举值都有实例
 
 ## 17. 已知未定
 
-1. **override → fork 升格的落盘细节**：`derived_from` 写 commit 还是 ref 加 commit、variant 命名规则、升格后 `lock.json` / `skill.json` 的字段变更。粗粒度已定（§7.4），细节留实现时定。
-2. **`status.json` 的 `orphans[].kind` 取值全集**：`orphan` / `shadowed` / `zombie` 的划分由 §10 的三档告警与 `aliases.json` 推得，契约未逐项列举；实现时定稿并纳入「只增不删」。
-3. ~~**`projects[]` 的字段全集**~~：已定稿为 `project` / `requires` / `broken_ref` / `shadowed` 四项；`declined` 留在顶层，不重复进项目视图。
+无未定项。原三项（override → fork 升格的落盘细节、`orphans[].kind` 取值全集、`projects[]` 字段全集）已定稿，分别落在 §7.4 / §9 / §13。
 
 ## 18. 已排除（本期不做，后续期另议）
 
