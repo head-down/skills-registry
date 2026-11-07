@@ -1,0 +1,22 @@
+import { placeholderCommand } from "./placeholder.js";
+import type { Command } from "./types.js";
+
+/**
+ * 命令面固定为一组不重叠的动词，顺序即帮助里的顺序。
+ * 实现某张票时，把对应占位换成该命令模块的 run，不要新增动词。
+ */
+export const COMMANDS: readonly Command[] = [
+  placeholderCommand("sync", "把中心仓内容投射到站点", "T04"),
+  placeholderCommand("status", "只读盘点本机技能状态并落盘 status.json", "T02"),
+  placeholderCommand("check", "手动检查上游是否有更新（只问不改）", "T05"),
+  placeholderCommand("dashboard", "由 status.json 生成自包含静态看板", "T12"),
+  placeholderCommand("lint", "对技能目录跑机械检查", "T07"),
+  placeholderCommand("adopt", "把项目技能升格为中心仓资产", "T07"),
+  placeholderCommand("unadopt", "撤销一次采纳", "T08"),
+  placeholderCommand("fork", "生成自有变体", "T09"),
+  placeholderCommand("collect", "把部署目录的改动收回中心仓", "T09"),
+  placeholderCommand("upgrade", "升级或回滚上游到指定 ref", "T05"),
+  placeholderCommand("restore", "用快照恢复部署目录", "T10"),
+  placeholderCommand("snapshots", "列举或回收快照", "T10"),
+  placeholderCommand("prune", "把站点上不该存在的技能移入回收区", "T11"),
+];
