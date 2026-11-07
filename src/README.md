@@ -173,9 +173,10 @@ stderr 加一条 `override-stale` 告警）；套用成功且部署内容等于 
 - 差异四类（封闭）：`missing` / `updated` / `identical` / `blocked`。执行期失败不新增第五类：
   `skills[].kind` 保留计划分类，`skills[].error` 非空，人类输出显示 `failed`。
 - 顺序固定，逐技能：渲染到 `<site>/.skills/tmp/<name>-<ts>/` → 逐文件 sha256 校验渲染结果 →
-  既有目标整目录复制进 `<site>/.skills/snapshots/deploy-<name>-<ts>/` → 删除目标 → rename 进目标。
-  任一步失败只影响该技能，临时目录清理；**换入（rename）失败时先从快照把既有部署原样 cpSync 回去再报错**，
-  跨盘（EXDEV）则退回复制目录 + 删 tmp。测试缝：`SKILLS_TEST_FAIL_RENAME=<errno>` 让换入按该 errno 失败，
+  既有目标整目录复制进 `<site>/.skills/snapshots/deploy-<name>-<ts>/` → 删除目标 → 换入目标。
+  换入统一走 `lib/fs-move.ts`：同卷 rename，跨卷（EXDEV）退回复制 + 删源；任何失败且目标已被删时
+  先从快照原样放回再抛 CliError（首次部署没有快照，就如实说「站点保持为空」）。restore 用同一个助手。
+  测试缝：`SKILLS_TEST_RENAME_FAIL=<errno>` 让换入按该 errno 失败（EXDEV 走跨卷回退，其它值走失败 + 回滚），
   该注入只服务测试，生产不要设置。
 - 目标位置是符号链接（含 junction）或不是目录：`blocked`（目标不是真实目录），不跟随、不删除，退出 1。
 - `identical` 零写入：不建快照、不改 `deployed_at` 与 `resolved_commit`；只有记录缺失或哈希过期时才补记账。

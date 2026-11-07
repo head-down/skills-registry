@@ -1,6 +1,7 @@
-import { cpSync, lstatSync, mkdirSync, renameSync, rmSync, type Stats } from "node:fs";
+import { cpSync, lstatSync, mkdirSync, rmSync, type Stats } from "node:fs";
 import { basename, isAbsolute, join } from "node:path";
 import { CliError } from "./errors.js";
+import { replaceDirectory } from "./fs-move.js";
 import { writeJsonFile } from "./json.js";
 import {
   readProjectManifest,
@@ -111,11 +112,16 @@ export function runRestore(options: RestoreOptions): RestoreRun {
     rmSync(tmp, { recursive: true, force: true });
     mkdirSync(tmp, { recursive: true });
     cpSync(source.path, tmp, { recursive: true });
-    // 换入前把当前位置也留一份：恢复本身也应可退。
-    if (stats !== null) createSnapshot(site.meta_dir, "restore", options.name, target, now);
+    // 换入前把当前位置也留一份：恢复本身也应可退，换入失败时就用它放回。
+    const safety = stats === null
+      ? null
+      : createSnapshot(site.meta_dir, "restore", options.name, target, now);
     mkdirSync(site.deploy_dir, { recursive: true });
-    rmSync(target, { recursive: true, force: true });
-    renameSync(tmp, target);
+    replaceDirectory({
+      tmp,
+      target,
+      rollbackSource: safety === null ? null : join(site.meta_dir, "snapshots", safety),
+    });
   } catch (error) {
     rmSync(tmp, { recursive: true, force: true });
     throw error;

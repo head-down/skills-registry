@@ -1,7 +1,8 @@
-import { cpSync, existsSync, lstatSync, mkdirSync, renameSync, rmSync, writeFileSync, type Stats } from "node:fs";
+import { cpSync, existsSync, lstatSync, mkdirSync, rmSync, writeFileSync, type Stats } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { brokenRefs, resolveRequires, type BrokenRef } from "./binding.js";
 import { CliError } from "./errors.js";
+import { replaceDirectory } from "./fs-move.js";
 import { shortHeadSha } from "./git.js";
 import { diffHashes, hashDirectory } from "./hash.js";
 import { stringifyJson } from "./json.js";
@@ -399,18 +400,12 @@ export function deploySkill(
       snapshot = createSnapshot(site.meta_dir, "deploy", plan.skill.name, target, now);
     }
     mkdirSync(site.deploy_dir, { recursive: true });
-    rmSync(target, { recursive: true, force: true });
-    try {
-      moveIntoPlace(tmp, target);
-    } catch (error) {
-      // 既有部署已随上面的删除消失：先从快照原样放回，再报错，绝不留下「部署没了」的现场。
-      const kept = snapshot === null ? null : join(site.meta_dir, "snapshots", snapshot);
-      if (kept !== null) cpSync(kept, target, { recursive: true });
-      throw new CliError(
-        `换入 ${target} 失败（${(error as Error).message}）`
-        + (kept === null ? "；本次没有既有部署需要放回" : `；已从快照 ${snapshot ?? ""} 放回原部署`),
-      );
-    }
+    // 换入失败会先删目标：把刚落好的快照交给助手回滚，站点不会停在「部署没了」。
+    replaceDirectory({
+      tmp,
+      target,
+      rollbackSource: snapshot === null ? null : join(site.meta_dir, "snapshots", snapshot),
+    });
   } catch (error) {
     rmSync(tmp, { recursive: true, force: true });
     throw error;
@@ -421,28 +416,6 @@ export function deploySkill(
     snapshot,
     entry: stateEntry(plan, site, site.target ?? GLOBAL_TARGET, now.toISOString(), resolvedCommit),
   };
-}
-
-/**
- * 同盘用 rename；跨盘（自定义站点目录）退回复制再删临时目录。
- *
- * SKILLS_TEST_FAIL_RENAME 只在测试里用：把它设成 errno 名（如 EXDEV / EACCES）
- * 即可在同一进程边界稳定复现换入失败，生产环境不要设置。
- */
-function moveIntoPlace(from: string, to: string): void {
-  try {
-    const injected = process.env.SKILLS_TEST_FAIL_RENAME;
-    if (injected !== undefined && injected.length > 0) {
-      const error = new Error(`由 SKILLS_TEST_FAIL_RENAME=${injected} 注入的换入失败`);
-      (error as NodeJS.ErrnoException).code = injected;
-      throw error;
-    }
-    renameSync(from, to);
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "EXDEV") throw error;
-    cpSync(from, to, { recursive: true });
-    rmSync(from, { recursive: true, force: true });
-  }
 }
 
 function writeRendered(root: string, files: Map<string, Buffer>): void {
