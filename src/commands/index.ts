@@ -1,4 +1,6 @@
+import { command as adoptCommand } from "./adopt.js";
 import { command as dashboardCommand } from "./dashboard.js";
+import { command as lintCommand } from "./lint.js";
 import { placeholderCommand } from "./placeholder.js";
 import { command as statusCommand } from "./status.js";
 import { command as syncCommand } from "./sync.js";
@@ -13,8 +15,8 @@ export const COMMANDS: readonly Command[] = [
   statusCommand,
   placeholderCommand("check", "手动检查上游是否有更新（只问不改）", "T05"),
   dashboardCommand,
-  placeholderCommand("lint", "对技能目录跑机械检查", "T07"),
-  placeholderCommand("adopt", "把项目技能升格为中心仓资产", "T07"),
+  lintCommand,
+  adoptCommand,
   placeholderCommand("unadopt", "撤销一次采纳", "T08"),
   placeholderCommand("fork", "生成自有变体", "T09"),
   placeholderCommand("collect", "把部署目录的改动收回中心仓", "T09"),
