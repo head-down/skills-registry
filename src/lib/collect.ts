@@ -95,7 +95,7 @@ export function runCollect(options: CollectOptions): CollectRun {
     const actual = hashDirectory(deployDir);
     const recorded = entry.rendered_sha256 ?? entry.source_sha256 ?? {};
     const drift = diffHashes(recorded, actual);
-    const skill = collectibleSkill(index, name, options.project);
+    const skill = collectibleSkill(index, name, options.project, entry.origin);
 
     if (skill === null) {
       // 显式点名一律报错；不带名字时只有真有改动才打断，安静的引用不打扰人。
@@ -169,18 +169,32 @@ function collectSkill(
   };
 }
 
-/** 只有 fork（全局站点）与 project（项目站点）的技能可收回。 */
+/**
+ * 只有 fork（全局站点）与 project（项目站点）的技能可收回。
+ *
+ * 项目站点上同时住着项目自有技能与引用副本，两者投放后同名同形；靠部署记录里的
+ * origin 区分（T06 定稿：引用的 origin.type 是源技能的 scope，项目自有的是 project）。
+ */
 function collectibleSkill(
   index: RegistryIndex,
   name: string,
   projectMode: boolean,
+  origin: unknown,
 ): RegistrySkill | null {
   if (projectMode) {
+    if (!originIsProjectOwned(origin)) return null;
     const skill = index.projectSkills.get(name);
     return skill === undefined ? null : skill;
   }
   const skill = index.byName.get(name);
   return skill !== undefined && skill.scope === "fork" ? skill : null;
+}
+
+/** 无 origin 的旧记录交给 registry 判定；有 origin 时只有 project 才是项目自有。 */
+function originIsProjectOwned(origin: unknown): boolean {
+  if (origin === null || typeof origin !== "object" || Array.isArray(origin)) return true;
+  const type = (origin as Record<string, unknown>).type;
+  return typeof type !== "string" || type === "project";
 }
 
 function referenceMessage(index: RegistryIndex, name: string, projectMode: boolean): string {
