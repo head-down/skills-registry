@@ -20,6 +20,7 @@ import {
   type OverrideDiagnostic,
   type OverrideRecord,
 } from "./override.js";
+import { readUpstream, type UpstreamDocument } from "./upstream.js";
 import { buildInfo } from "../version.js";
 
 export type Lifecycle =
@@ -111,6 +112,10 @@ interface BuiltSkill {
   /** 覆盖层记录路径；没有覆盖层时为 null。 */
   record: string | null;
   diagnostics: OverrideDiagnostic[];
+  /** held 的一行提示；不是 held 时为 null。 */
+  note: string | null;
+  /** 落后上游时的新旧 ref；没有落后为 null。 */
+  behind: { pinned: string; latest: string } | null;
 }
 
 export interface StatusRun {
@@ -142,6 +147,8 @@ export function computeStatus(options: { cwd: string; home: string }): StatusRun
   assertOverrideScopes(overrides, index);
   const lock = readLock(registryRoot);
   const aliases = readAliases(registryRoot);
+  // 观测只读：status 永不联网，也不改写这份快照。
+  const upstream = readUpstream(global.meta_dir);
 
   const globalNames = scanSkillNames(global.deploy_dir);
   const projectNames = project === null ? new Set<string>() : scanSkillNames(project.deploy_dir);
@@ -227,9 +234,16 @@ export function computeStatus(options: { cwd: string; home: string }): StatusRun
     if (shadowedSet.has(name) || zombieNames.has(name)) continue;
     const skill = index.byName.get(name);
     if (skill === undefined) continue;
-    built.push(buildSkillDocument(skill, global, globalState, lock, overrides));
+    built.push(buildSkillDocument(skill, global, globalState, lock, overrides, upstream));
   }
   const skills = built.map((entry) => entry.doc);
+
+  for (const entry of built) {
+    if (entry.behind === null) continue;
+    const message = `${entry.doc.name} 落后上游（${entry.behind.pinned} → ${entry.behind.latest}）`;
+    warnings.push({ code: "behind", site: "global", name: entry.doc.name, message });
+    warningLines.push(`警告：${message}`);
+  }
 
   for (const entry of built) {
     if (entry.doc.status !== "override-stale" || entry.record === null) continue;
@@ -321,6 +335,7 @@ function buildSkillDocument(
   state: ReturnType<typeof readState>,
   lock: ReturnType<typeof readLock>,
   overrides: Map<string, OverrideRecord>,
+  upstream: UpstreamDocument | null,
 ): BuiltSkill {
   const entry = state?.skills[skill.name];
   const deployedDir = join(global.deploy_dir, skill.name);
@@ -362,6 +377,29 @@ function buildSkillDocument(
   const pack = skill.pack ?? skill.intent.upstream ?? null;
   const lockPack = pack === null ? undefined : lock?.packs[pack];
 
+  // 上游四词只由 lock.json + upstream.json 推出；没有观测就一个都不产生。
+  let note: string | null = null;
+  let behind: { pinned: string; latest: string } | null = null;
+  const observation = pack === null ? undefined : upstream?.packs[pack];
+  const pinnedRef = lockPack?.resolved_ref ?? skill.intent.pinned ?? null;
+  const heldRef = lockPack?.hold?.ref ?? null;
+  if (observation !== undefined && status !== "override-stale") {
+    const latest = observation.latest_ref;
+    const baseline = baselineCommitOf(skill);
+    if (heldRef !== null && heldRef.length > 0) {
+      // 刻意的决定：只留一行提示，不告警。
+      status = "held";
+      note = `held at ${heldRef}（上游已有 ${latest}）`;
+    } else if (skill.scope === "fork" && baseline !== null && baseline !== observation.latest_commit) {
+      // 自有变体可以长期停在旧基线上：只提示，不阻断。
+      status = "baseline-behind";
+      note = `基线 ${baseline.slice(0, 7)} 落后上游 ${observation.latest_commit.slice(0, 7)}`;
+    } else if (status !== "missing" && pinnedRef !== null && pinnedRef !== latest) {
+      status = status === "drifted" ? "diverged" : "behind";
+      behind = { pinned: pinnedRef, latest };
+    }
+  }
+
   return {
     doc: {
       name: skill.name,
@@ -380,7 +418,17 @@ function buildSkillDocument(
     },
     record: record?.path ?? null,
     diagnostics,
+    note,
+    behind,
   };
+}
+
+/** fork 的基线记录是对象：commit 权威，ref 只供人读。 */
+function baselineCommitOf(skill: RegistrySkill): string | null {
+  const derived = skill.intent.derived_from;
+  if (derived === null || typeof derived !== "object" || Array.isArray(derived)) return null;
+  const commit = (derived as Record<string, unknown>).commit;
+  return typeof commit === "string" && commit.length > 0 ? commit : null;
 }
 
 function sameHashes(left: Record<string, string>, right: Record<string, string>): boolean {
@@ -393,7 +441,8 @@ function sameHashes(left: Record<string, string>, right: Record<string, string>)
 
 /** 覆盖层失配的诊断：给文件名、行号与关键子串，人据此决定 re-anchor / drop / fork。 */
 function skillLines(entry: BuiltSkill): string[] {
-  const lines = [`  ${entry.doc.name}  ${entry.doc.status}`];
+  const head = `  ${entry.doc.name}  ${entry.doc.status}`;
+  const lines = [entry.note === null ? head : `${head}  ${entry.note}`];
   if (entry.diagnostics.length === 0) return lines;
 
   lines.push(`    覆盖层 ${entry.record ?? ""} 失配：该技能本次不投射，保留已部署版本`);

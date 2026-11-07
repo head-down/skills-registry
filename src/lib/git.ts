@@ -7,17 +7,74 @@ export interface GitResult {
   stderr: string;
 }
 
-/** 在指定目录跑一条 git 命令，从不抛出非零退出，由调用方判定。 */
-export function runGit(args: readonly string[], cwd: string): GitResult {
-  const result = spawnSync("git", [...args], { cwd, encoding: "utf8" });
+export interface GitOptions {
+  /** 超时后 git 被杀死，返回 error「超时」；网络命令必须带。 */
+  timeoutMs?: number;
+  env?: NodeJS.ProcessEnv;
+}
+
+export interface GitAttempt {
+  ok: boolean;
+  status: number | null;
+  stdout: string;
+  stderr: string;
+  /** 进程没能跑起来或超时时的原因；正常退出为 null。 */
+  error: string | null;
+}
+
+/**
+ * 不抛错的 git 调用：网络命令（ls-remote / clone）要能拿到「查不到」而不是异常。
+ * 统一关闭交互式凭据提示，避免在无终端环境卡住。
+ */
+export function tryGit(args: readonly string[], cwd: string, options: GitOptions = {}): GitAttempt {
+  const result = spawnSync("git", [...args], {
+    cwd,
+    encoding: "utf8",
+    timeout: options.timeoutMs,
+    env: {
+      ...process.env,
+      GIT_TERMINAL_PROMPT: "0",
+      GIT_ASKPASS: "",
+      SSH_ASKPASS: "",
+      ...options.env,
+    },
+  });
   if (result.error) {
-    throw new CliError(`无法执行 git：${result.error.message}`);
+    const code = (result.error as NodeJS.ErrnoException).code;
+    return {
+      ok: false,
+      status: null,
+      stdout: "",
+      stderr: "",
+      error: code === "ETIMEDOUT" ? "超时" : result.error.message,
+    };
   }
   return {
-    status: result.status ?? 1,
+    ok: result.status === 0,
+    status: result.status,
     stdout: result.stdout ?? "",
     stderr: result.stderr ?? "",
+    error: null,
   };
+}
+
+/** 需要原样字节时（例如取出二进制技能文件）用这个。 */
+export function runGitBuffer(args: readonly string[], cwd: string): Buffer {
+  const result = spawnSync("git", [...args], { cwd });
+  if (result.error) throw new CliError(`无法执行 git：${result.error.message}`);
+  if (result.status !== 0) {
+    throw new CliError(`git ${args.join(" ")} 失败：${result.stderr.toString("utf8").trim()}`);
+  }
+  return result.stdout;
+}
+
+/** 在指定目录跑一条 git 命令，从不抛出非零退出，由调用方判定。 */
+export function runGit(args: readonly string[], cwd: string): GitResult {
+  const result = tryGit(args, cwd);
+  if (result.status === null) {
+    throw new CliError(`无法执行 git：${result.error ?? "未知错误"}`);
+  }
+  return { status: result.status, stdout: result.stdout, stderr: result.stderr };
 }
 
 export function isGitRepository(cwd: string): boolean {

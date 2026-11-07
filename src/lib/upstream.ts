@@ -1,0 +1,393 @@
+import { existsSync, mkdirSync, readdirSync, rmSync, statSync } from "node:fs";
+import { join } from "node:path";
+import { CliError } from "./errors.js";
+import { tryGit } from "./git.js";
+import { diffHashes, hashDirectory } from "./hash.js";
+import { readJsonFile, writeJsonFile } from "./json.js";
+import { readLock, type LockPack } from "./local-files.js";
+import { expandPath, globalSite, isDirectory, loadConfig } from "./sites.js";
+
+/** 网络命令的超时：超时即「查不到」，绝不静默当成最新。 */
+export const UPSTREAM_TIMEOUT_MS = 10_000;
+/** 取件缓存保留的 ref 数。缓存只做取件，不参与判定。 */
+export const CACHE_KEEP = 3;
+
+export interface UpstreamObservation {
+  checked_at: string;
+  latest_ref: string;
+  latest_commit: string;
+  added: string[];
+  removed: string[];
+  changed_files: number;
+}
+
+export interface UpstreamDocument {
+  schema_version: number;
+  packs: Record<string, UpstreamObservation>;
+}
+
+export function upstreamFilePath(metaDir: string): string {
+  return join(metaDir, "upstream.json");
+}
+
+/** 观测文件坏了按「没有观测」处理：status 不能因为一份过期快照崩溃。 */
+export function readUpstream(metaDir: string): UpstreamDocument | null {
+  const path = upstreamFilePath(metaDir);
+  if (!existsSync(path)) return null;
+  try {
+    const raw = readJsonFile<Record<string, unknown>>(path);
+    return normalizeDocument(raw);
+  } catch {
+    return null;
+  }
+}
+
+export function writeUpstream(metaDir: string, doc: UpstreamDocument): void {
+  writeJsonFile(upstreamFilePath(metaDir), doc);
+}
+
+function normalizeDocument(raw: Record<string, unknown>): UpstreamDocument {
+  const packs: Record<string, UpstreamObservation> = {};
+  const source = raw.packs;
+  if (source !== null && typeof source === "object" && !Array.isArray(source)) {
+    for (const [pack, value] of Object.entries(source as Record<string, unknown>)) {
+      if (value === null || typeof value !== "object" || Array.isArray(value)) continue;
+      const entry = value as Record<string, unknown>;
+      if (typeof entry.latest_ref !== "string" || typeof entry.latest_commit !== "string") continue;
+      packs[pack] = {
+        checked_at: typeof entry.checked_at === "string" ? entry.checked_at : "",
+        latest_ref: entry.latest_ref,
+        latest_commit: entry.latest_commit,
+        added: stringList(entry.added),
+        removed: stringList(entry.removed),
+        changed_files: typeof entry.changed_files === "number" ? entry.changed_files : 0,
+      };
+    }
+  }
+  return {
+    schema_version: typeof raw.schema_version === "number" ? raw.schema_version : 1,
+    packs,
+  };
+}
+
+function stringList(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  return value.filter((item): item is string => typeof item === "string").sort();
+}
+
+export interface CheckOptions {
+  home: string;
+  offline: boolean;
+  timeoutMs?: number;
+  now?: Date;
+}
+
+export interface PackResult {
+  pack: string;
+  ok: boolean;
+  observation: UpstreamObservation | null;
+  message: string;
+}
+
+export interface CheckRun {
+  doc: UpstreamDocument | null;
+  results: PackResult[];
+  ok: boolean;
+}
+
+/**
+ * 手动检查：每个包各跑一次 ls-remote --tags 与 refs/heads/main。
+ * 失败只会得到「查不到」，绝不写出一条「已是最新」的假观测。
+ */
+export function runCheck(options: CheckOptions): CheckRun {
+  const config = loadConfig(options.home);
+  const site = globalSite(options.home, config);
+  const registryRoot = config.registry === null ? null : expandPath(config.registry, options.home);
+  const lock = readLock(registryRoot);
+  if (registryRoot === null || lock === null || Object.keys(lock.packs).length === 0) {
+    throw new CliError("没有 lock.json 或其中没有任何包，无法检查上游");
+  }
+
+  const existing = readUpstream(site.meta_dir);
+  const packs = Object.keys(lock.packs).sort();
+  const timeoutMs = options.timeoutMs ?? UPSTREAM_TIMEOUT_MS;
+  const now = options.now ?? new Date();
+
+  if (options.offline) {
+    return {
+      doc: existing,
+      results: packs.map((pack) => {
+        const observation = existing?.packs[pack] ?? null;
+        return {
+          pack,
+          ok: true,
+          observation,
+          message: observation === null
+            ? "无观测"
+            : `${observation.latest_ref}（截至 ${observation.checked_at} 检查）`,
+        };
+      }),
+      ok: true,
+    };
+  }
+
+  const results: PackResult[] = [];
+  for (const pack of packs) {
+    const entry = lock.packs[pack];
+    if (entry === undefined) continue;
+    try {
+      const observation = observePack({ pack, entry, home: options.home, registryRoot, timeoutMs, now });
+      results.push({
+        pack,
+        ok: true,
+        observation,
+        message: `${observation.latest_ref}（${observation.latest_commit.slice(0, 7)}，新增 ${observation.added.length}，删除 ${observation.removed.length}，变更 ${observation.changed_files}）`,
+      });
+    } catch (error) {
+      results.push({
+        pack,
+        ok: false,
+        observation: null,
+        message: `查不到（${(error as Error).message}）`,
+      });
+    }
+  }
+
+  const ok = results.every((result) => result.ok);
+  let doc: UpstreamDocument | null = existing;
+  const fresh = results.filter((result) => result.observation !== null);
+  if (fresh.length > 0) {
+    const packsOut: Record<string, UpstreamObservation> = { ...(existing?.packs ?? {}) };
+    for (const result of fresh) {
+      if (result.observation !== null) packsOut[result.pack] = result.observation;
+    }
+    doc = { schema_version: 1, packs: packsOut };
+    writeUpstream(site.meta_dir, doc);
+  }
+
+  return { doc, results, ok };
+}
+
+interface ObserveInput {
+  pack: string;
+  entry: LockPack;
+  home: string;
+  registryRoot: string;
+  timeoutMs: number;
+  now: Date;
+}
+
+/** 一次观测：tag 映射 + 主干头各一次，然后（尽力）取树算新增/删除/变更。 */
+export function observePack(input: ObserveInput): UpstreamObservation {
+  const url = input.entry.repo_url;
+  if (url === undefined || url.length === 0) {
+    throw new CliError(`lock.json 里没有 ${input.pack} 的 repo_url`);
+  }
+
+  const tagsAttempt = tryGit(["ls-remote", "--tags", url], input.registryRoot, { timeoutMs: input.timeoutMs });
+  const mainAttempt = tryGit(["ls-remote", url, "refs/heads/main"], input.registryRoot, { timeoutMs: input.timeoutMs });
+  if (!tagsAttempt.ok && !mainAttempt.ok) {
+    const reason = tagsAttempt.error ?? tagsAttempt.stderr.trim();
+    throw new CliError(reason.length > 0 ? reason : "无法连接");
+  }
+
+  const tags = tagsAttempt.ok ? parseTags(tagsAttempt.stdout) : [];
+  const latestTag = pickLatestTag(tags);
+  let latestRef: string;
+  let latestCommit: string;
+  if (latestTag !== null) {
+    latestRef = latestTag;
+    latestCommit = tags.find((tag) => tag.name === latestTag)?.commit ?? "";
+  } else if (mainAttempt.ok) {
+    latestRef = "main";
+    latestCommit = parseMain(mainAttempt.stdout);
+  } else {
+    throw new CliError(mainAttempt.error ?? "没有版本 tag，也读不到主干头");
+  }
+  if (latestCommit.length === 0) throw new CliError(`读不到 ${latestRef} 对应的 commit`);
+
+  const tree = ensurePackTree({
+    home: input.home,
+    pack: input.pack,
+    ref: latestRef,
+    url,
+    cwd: input.registryRoot,
+    timeoutMs: input.timeoutMs,
+  });
+
+  const subset = input.entry.skill_subset ?? [];
+  let added: string[] = [];
+  let removed: string[] = [];
+  let changed = 0;
+  if (tree !== null) {
+    const root = upstreamSkillRoot(tree, input.pack);
+    const names = upstreamSkillNames(root);
+    added = names.filter((name) => !subset.includes(name)).sort();
+    removed = subset.filter((name) => !names.includes(name)).sort();
+    for (const name of subset) {
+      if (!names.includes(name)) continue;
+      const source = hashDirectory(join(root, name));
+      const deployed = join(input.registryRoot, "vendor", input.pack, name);
+      const current = isDirectory(deployed) ? hashDirectory(deployed) : {};
+      // 只统计上游这一侧的文件：本地多出来的文件不是「上游变更」。
+      changed += diffHashes(source, current).filter((name) => name in source).length;
+    }
+  }
+
+  return {
+    checked_at: input.now.toISOString(),
+    latest_ref: latestRef,
+    latest_commit: latestCommit,
+    added,
+    removed,
+    changed_files: changed,
+  };
+}
+
+export interface TagEntry {
+  name: string;
+  commit: string;
+}
+
+/** ls-remote --tags 的输出：注释 tag 以 ^{} 行给出真正的 commit。 */
+export function parseTags(stdout: string): TagEntry[] {
+  const direct = new Map<string, string>();
+  const peeled = new Map<string, string>();
+  for (const line of stdout.split("\n")) {
+    const parts = line.trim().split(/\s+/);
+    const sha = parts[0];
+    const ref = parts[1];
+    if (sha === undefined || ref === undefined) continue;
+    if (!ref.startsWith("refs/tags/")) continue;
+    const name = ref.slice("refs/tags/".length);
+    if (name.endsWith("^{}")) peeled.set(name.slice(0, -3), sha);
+    else direct.set(name, sha);
+  }
+  const out: TagEntry[] = [];
+  for (const [name, commit] of direct) out.push({ name, commit: peeled.get(name) ?? commit });
+  return out.sort((left, right) => left.name.localeCompare(right.name));
+}
+
+function parseMain(stdout: string): string {
+  for (const line of stdout.split("\n")) {
+    const parts = line.trim().split(/\s+/);
+    if (parts[1] === "refs/heads/main" && parts[0] !== undefined) return parts[0];
+  }
+  return "";
+}
+
+const VERSION_PATTERN = /^v?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?$/;
+
+export interface Version {
+  parts: [number, number, number];
+  pre: string | null;
+}
+
+export function parseVersion(ref: string): Version | null {
+  const match = VERSION_PATTERN.exec(ref);
+  if (match === null) return null;
+  return {
+    parts: [Number(match[1]), Number(match[2]), Number(match[3])],
+    pre: match[4] ?? null,
+  };
+}
+
+/** 语义序比较：数字段逐位比，预发布版低于同号正式版。 */
+export function compareVersions(left: string, right: string): number | null {
+  const a = parseVersion(left);
+  const b = parseVersion(right);
+  if (a === null || b === null) return null;
+  for (let index = 0; index < 3; index += 1) {
+    const diff = (a.parts[index] ?? 0) - (b.parts[index] ?? 0);
+    if (diff !== 0) return diff < 0 ? -1 : 1;
+  }
+  if (a.pre === b.pre) return 0;
+  if (a.pre === null) return 1;
+  if (b.pre === null) return -1;
+  return a.pre < b.pre ? -1 : 1;
+}
+
+export function pickLatestTag(tags: readonly TagEntry[]): string | null {
+  let best: string | null = null;
+  for (const tag of tags) {
+    if (parseVersion(tag.name) === null) continue;
+    if (best === null) {
+      best = tag.name;
+      continue;
+    }
+    const order = compareVersions(tag.name, best);
+    if (order !== null && order > 0) best = tag.name;
+  }
+  return best;
+}
+
+/** 取件缓存目录：<home>/.codebuddy/.skills-cache/<pack>/<ref>/，ref 里的非法字符换成下划线。 */
+export function packCacheDir(home: string, pack: string, ref: string): string {
+  const safe = ref.replace(/[^A-Za-z0-9._-]+/g, "_");
+  return join(home, ".codebuddy", ".skills-cache", pack, safe);
+}
+
+export interface CloneInput {
+  home: string;
+  pack: string;
+  ref: string;
+  url: string;
+  cwd: string;
+  timeoutMs: number;
+}
+
+/** 缓存里已有就直接用；没有就浅克隆一份。失败返回 null，由调用方决定怎么报。 */
+export function ensurePackTree(input: CloneInput): string | null {
+  const dir = packCacheDir(input.home, input.pack, input.ref);
+  if (isDirectory(dir) && readdirSync(dir).length > 0) return dir;
+
+  mkdirSync(join(dir, ".."), { recursive: true });
+  const attempt = tryGit(
+    ["clone", "--quiet", "--depth", "1", "--branch", input.ref, input.url, dir],
+    input.cwd,
+    { timeoutMs: input.timeoutMs },
+  );
+  if (!attempt.ok) {
+    rmSync(dir, { recursive: true, force: true });
+    return null;
+  }
+  pruneCache(join(input.home, ".codebuddy", ".skills-cache", input.pack));
+  return dir;
+}
+
+function pruneCache(cacheRoot: string): void {
+  if (!isDirectory(cacheRoot)) return;
+  const entries = readdirSync(cacheRoot, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory())
+    .map((entry) => {
+      const path = join(cacheRoot, entry.name);
+      let mtime = 0;
+      try {
+        mtime = statSync(path).mtimeMs;
+      } catch {
+        mtime = 0;
+      }
+      return { path, name: entry.name, mtime };
+    })
+    .sort((left, right) => right.mtime - left.mtime);
+  for (const entry of entries.slice(CACHE_KEEP)) {
+    rmSync(entry.path, { recursive: true, force: true });
+  }
+}
+
+/** 上游仓库里技能所在的那一层：优先 skills/，其次 vendor/<pack>/，最后仓库根。 */
+export function upstreamSkillRoot(cloneDir: string, pack: string): string {
+  const skills = join(cloneDir, "skills");
+  if (isDirectory(skills)) return skills;
+  const vendor = join(cloneDir, "vendor", pack);
+  if (isDirectory(vendor)) return vendor;
+  return cloneDir;
+}
+
+export function upstreamSkillNames(root: string): string[] {
+  if (!isDirectory(root)) return [];
+  return readdirSync(root, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory() && existsSync(join(root, entry.name, "SKILL.md")))
+    .map((entry) => entry.name)
+    .sort();
+}
