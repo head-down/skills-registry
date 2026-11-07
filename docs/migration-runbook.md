@@ -1,0 +1,355 @@
+# 技能库迁移 runbook（一次性，人工执行）
+
+> 适用：本机从「三个互不知情的技能目录」迁到中心仓唯一真相源。
+> 规模：全局 39 → 28（26 个 mattpocock vendor + `my-code-review` / `drill` public）。
+>
+> **这份手册不由 CLI 自动执行，也不是脚本。** 每条命令由人敲、由人看结果；所有删除类步骤必须人审后再动手。
+> 闸门任何一条不过，就停在只读阶段，不进入第一批。
+
+全程使用 Git Bash。约定：
+
+- `$REG` = 中心仓在本机的绝对路径（`~/.codebuddy/.skills/config.json` 的 `registry`）
+- `$SITE` = 全局站点 `~/.codebuddy/skills`
+- `$META` = 全局站点元数据目录 `~/.codebuddy/.skills`
+- `$PROJ` = `mine` 项目根（含 `mine/.codebuddy/skills` 与 `mine/.skills.json`）
+- `$CACHE` = 取件缓存 `~/.codebuddy/.skills-cache/mattpocock/v1.3.2/`
+
+## 0. 迁移前的一次性准备
+
+### 0.1 逃生舱（不进 git，迁移全程保留）
+
+在任何写盘之前，整目录留一份：
+
+```bash
+# 已存在就先停下：不要把新副本套进旧逃生舱
+[ -e "$HOME/.codebuddy/skills.bak-20261107" ] && echo "逃生舱已存在，先确认" && exit 1
+
+cp -R "$SITE" "$HOME/.codebuddy/skills.bak-20261107"
+cp -R "$HOME/.agents/skills" "$HOME/.agents/skills.bak-20261107"
+```
+
+- 逃生舱 = 迁移开始前的本机原样，**唯一能整体退回的本地副本**。
+- 不要把它当版本历史；确认迁移稳定后再自行决定何时删除。
+- 第二条在 `~/.agents/skills` 不存在时跳过，并在迁移记录里注明「本机没有旧快照目录」。
+
+### 0.2 基线锚点（进 git）
+
+```bash
+cd "$REG"
+git tag -a pre-migration -m "纳管前基线：全局站点仍为空，registry 无 vendor"
+```
+
+- `pre-migration` 记录「纳管前是空的」。
+- 第一批完成后另打 `vendor/matt-pocock@v1.3.2`，记录「第一版钉的是哪版」。两枚 tag 分工不同，都要有。
+
+## 1. 三道闸门（不过就停）
+
+三条全过之后，才允许第一批真实写盘。顺序不可调换。
+
+### 闸门 1：status 重建的状态与磁盘一致
+
+在 `mine` 项目根执行，让全局与项目两个站点都被盘点：
+
+```bash
+cd "$PROJ"
+skills --version          # 先确认跑的不是旧构建
+skills status --json > /tmp/status-gate1.json
+echo "exit=$?"
+```
+
+判据（逐条核对，不是只看退出码）：
+
+- 退出码 0。
+- `skills[]` 为空：此时 registry 还没有纳管任何技能。
+- `orphans[]` 里全局站点正好列出 `$SITE` 下 39 个含 `SKILL.md` 的目录名；项目站点正好列出
+  `$PROJ/.codebuddy/skills` 下 34 个含 `SKILL.md` 的目录名。
+- `orphans[].kind` 此时都是 `orphan`（尚无 `aliases.json` 的删除标记，因此不会出现 `zombie`）。
+- 名单与 `ls` 不一致，或把某个目录错认成受管技能：**停下**，先查 `skill.json` / `aliases.json` / 配置，不进入下一闸门。
+
+```bash
+ls "$SITE" | sort > /tmp/site-names.txt
+ls "$PROJ/.codebuddy/skills" | sort > /tmp/proj-names.txt
+# 用 status 的 orphans 名单与上面两个文件逐名对比；数量对不上就停。
+```
+
+### 闸门 2：sync --dry-run 的差异为空
+
+先完成第一批的「登记」部分（把 26 个 vendor 目录与 `lock.json` 写入 registry，让 `sync` 读得到即可，先不提交也行），
+**先不要**执行真实 `sync`：
+
+```bash
+cd "$REG"
+skills sync --dry-run
+echo "exit=$?"
+```
+
+判据：
+
+- 退出码 0。
+- 逐技能分类全部是 `identical`（清单为空同样算通过），**没有** `missing` / `updated` / `blocked`。
+- 出现 `updated`：说明本机实际内容与 v1.3.2 基线不一致。停下，先逐文件比对差异；不要用真实 `sync` 把差异盖过去。
+- 出现 `blocked`：覆盖层锚点失配或目标不是真实目录。停下查原因。
+
+这一步同时验证逐文件哈希的口径正确（CRLF 归一后逐文件 sha256），是闸门 1 里「hash 不能认错」的实证。
+
+### 闸门 3：单技能 restore 演练
+
+当前 registry 还没有任何部署记录，直接对真实站点 `restore` 会报「部署记录里没有」。演练要在一个**可抛弃的 HOME** 里做，绝不能碰真实 `~/.codebuddy`：
+
+```bash
+DRILL="$(mktemp -d)"
+mkdir -p "$DRILL/home/.codebuddy/.skills" "$DRILL/site"
+cp -R "$SITE/." "$DRILL/site/"          # 只读复制当前全局站点
+
+cat > "$DRILL/home/.codebuddy/.skills/config.json" <<JSON
+{
+  "registry": "$REG",
+  "targets": { "codebuddy-global": "$DRILL/site" },
+  "active_forks": {}
+}
+JSON
+
+# 用真实 registry、真实二进制，投射到演练站点
+HOME="$DRILL/home" USERPROFILE="$DRILL/home" skills sync
+echo "sync exit=$?"
+
+# 演练站点与基线一致，sync 不会产生「覆盖前」快照；手工种一份，专门验证 restore 的换入路径
+SNAP="deploy-implement-20261107T000000Z"
+mkdir -p "$DRILL/home/.codebuddy/.skills/snapshots/$SNAP"
+cp -R "$DRILL/site/implement/." "$DRILL/home/.codebuddy/.skills/snapshots/$SNAP/"
+
+# 改坏部署目录，再用种子快照恢复
+echo "改坏" > "$DRILL/site/implement/SKILL.md"
+HOME="$DRILL/home" USERPROFILE="$DRILL/home" skills restore implement --from "$SNAP"
+echo "restore exit=$?"
+grep -c "改坏" "$DRILL/site/implement/SKILL.md"   # 期望 0
+```
+
+判据：
+
+- `sync` 退出 0，26 个 vendor 技能都被认成 `identical`（清单里没有 `updated` / `missing` / `blocked`）。
+- `restore` 退出 0，`implement/SKILL.md` 不再含「改坏」，`$DRILL/home/.codebuddy/.skills/state.json` 里该技能有 `last_restore`。
+- 演练结束后 `rm -rf "$DRILL"`；真实 `$SITE` 与 `$META` 一个字节都没变（与 git 无关，直接比对 `ls -la` 时间戳或 `diff -r`）。
+- 任何一步失败：停在只读阶段，先修 CLI 或基线，不进入真实写盘。
+
+## 2. 四批执行
+
+每批只做一件事；能单独 `git revert` 的只有 registry 侧改动，站点侧靠快照与回收区回退。
+批次之间不要合并，不要顺手改别的。
+
+### 第 ① 批：vendor 26 登记与投射
+
+1. 从 v1.3.2 取件缓存登记 26 个技能（人审目录名与数量）：
+
+   ```bash
+   cd "$REG"
+   mkdir -p vendor/matt-pocock
+   for name in $(ls "$CACHE/skills"); do
+     [ -f "$CACHE/skills/$name/SKILL.md" ] || continue
+     cp -R "$CACHE/skills/$name" "vendor/matt-pocock/$name"
+   done
+   ls vendor/matt-pocock | wc -l      # 期望 26
+   ```
+
+2. 每个技能写一份 `skill.json`（意图，不重复 name / description）：
+
+   ```json
+   {
+     "scope": "vendor",
+     "targets": ["codebuddy-global"],
+     "upstream": "matt-pocock",
+     "pinned": "v1.3.2",
+     "derived_from": null,
+     "only_on": [],
+     "adopted": null,
+     "shadows": null
+   }
+   ```
+
+3. 写 `lock.json` 的 `matt-pocock` 条目：`repo_url`、`host`、`package_type: "git"`、`version: "1.3.2"`、
+   `resolved_ref: "v1.3.2"`、`resolved_commit`、`content_hash`、26 项 `skill_subset`、`declared_license: "MIT"`。
+   `hold` 不写。
+
+4. 先过闸门 2（`skills sync --dry-run` 全 identical），再真实投射：
+
+   ```bash
+   skills sync
+   skills status        # 期望 26 个 clean；另有 13 个 orphan（11 个待删 + 2 个待入 public），本批不处置
+   ```
+
+5. 登记 `implement` 的覆盖层（DESIGN §7.5）：写 `overrides/implement/override.json`，把收尾审查那一行从 `/code-review`
+   指到 `/my-code-review`。锚点必须精确命中一次；再跑一次 `skills sync`，`skills status` 应显示 `implement` 为
+   `overridden`。覆盖层属于第 ① 批，不跨批。
+
+6. 提交并打锚点：
+
+   ```bash
+   git add vendor lock.json overrides
+   git commit -m "chore(vendor): 登记 mattpocock v1.3.2 的 26 个技能与 implement 覆盖层"
+   git tag -a vendor/matt-pocock@v1.3.2 -m "upstream-commit: <v1.3.2 的完整 commit>"
+   ```
+
+**回滚**：`git revert <①的 commit>`（vendor 与覆盖层一起退回，`implement` 回到上游原文）。25 个不含覆盖层的技能
+本批是 identical，站点无需恢复；`implement` 被覆盖层渲染过，用 `skills restore implement` 从
+`$META/snapshots/deploy-implement-<ts>/`（首次覆盖前自动留的那份）退回上游原文。
+
+### 第 ② 批：my-code-review 与 drill 入 public
+
+1. 把两个现成技能拷进 registry（人审：它们确实是自有资产，且不依赖本机路径）：
+
+   ```bash
+   cd "$REG"
+   mkdir -p public
+   cp -R "$SITE/my-code-review" public/my-code-review
+   cp -R "$SITE/drill" public/drill
+   ```
+
+2. 各写一份 `skill.json`：
+
+   ```json
+   {
+     "scope": "public",
+     "targets": ["codebuddy-global"],
+     "upstream": null,
+     "pinned": null,
+     "derived_from": null,
+     "only_on": [],
+     "adopted": null,
+     "shadows": null
+   }
+   ```
+
+3. 先 `skills sync --dry-run` 看分类，再 `skills sync`。首次覆盖前会自动留 `deploy-*` 快照。
+4. `skills status` 期望两个都是 `clean`；让 agent 实际跑一次 `my-code-review`，确认能加载。
+5. 提交：
+
+   ```bash
+   git add public
+   git commit -m "feat(public): 收编 my-code-review 与 drill"
+   ```
+
+**回滚**：`git revert <②的 commit>`；站点若被覆盖过，`skills restore my-code-review` / `skills restore drill`
+从 `deploy-*` 快照退回，再按需从逃生舱取回原文件。
+
+### 第 ③ 批：删 11 个技能、移除 ~/.agents/skills、归档 legacy 清单
+
+1. 先出清理清单，逐名对照 §4 的 11 个名字；**多一个都不许执行**：
+
+   ```bash
+   cd "$HOME"          # cwd 不在项目内 → 只处置全局站点
+   skills prune
+   ```
+
+2. 清单一致后，用 prune 移入回收区（不是直接删；先留整树快照）：
+
+   ```bash
+   skills prune --apply --yes
+   skills snapshots list | head
+   ```
+
+   > 如果想直接 `rm -rf` 这 11 个目录，也可以，但仅限清单逐名核对之后；prune 更安全，默认保留最近三批回收区。
+
+3. 归档旧清单再删除：
+
+   ```bash
+   cd "$REG"
+   mkdir -p docs/legacy
+   cp "$HOME/.codebuddy/skills-manifest.json" docs/legacy/skills-manifest.json
+   cp "$PROJ/.codebuddy/skills-lock.json" docs/legacy/skills-lock.json
+   git add docs/legacy
+   git commit -m "chore(legacy): 归档迁移前的技能清单"
+   rm "$HOME/.codebuddy/skills-manifest.json"
+   rm "$PROJ/.codebuddy/skills-lock.json"
+   ```
+
+4. 移除旧快照目录（0.1 的逃生舱已整份留好，这里才是真删）：
+
+   ```bash
+   ls "$HOME/.agents/skills.bak-20261107" >/dev/null   # 逃生舱必须在位
+   rm -rf "$HOME/.agents/skills"
+   ```
+
+5. 复核：`skills status` 的全局 orphan 应为 0；`~/.agents/skills` 不再存在，`~/.agents/skills.bak-20261107` 在位。
+
+**回滚**：
+
+- registry：`git revert <③的 commit>`。
+- 被 prune 的 11 个技能：从 `$META/trash/<ts>/<name>/` 移回 `$SITE/`，或从 `$META/snapshots/prune-<ts>/` 整树取回。
+- `~/.agents/skills`：`cp -R "$HOME/.agents/skills.bak-20261107" "$HOME/.agents/skills"`（保留逃生舱，别 mv 掉）。
+- 归档清单：`git revert` 后再把两份 JSON 放回原处。
+
+### 第 ④ 批：mine 项目 34 个僵尸副本 prune
+
+1. 在项目根执行，先 dry-run，核对数量与名字：
+
+   ```bash
+   cd "$PROJ"
+   skills prune
+   ```
+
+2. 判据：先用 `skills status` 确认全局 orphan 为 0；`prune` 的清单里项目站点正好 34 项 `orphan`
+   （此时无 `aliases.json` 删除标记，不会是 `zombie`）。数量或名字不符：停下查 `$PROJ/.skills.json` 是否声明了本不该声明的技能。
+
+3. 执行（移入回收区，保留最近三批）：
+
+   ```bash
+   skills prune --apply --yes
+   skills status          # 项目 orphan 应为 0；requires 里的技能不受影响
+   ```
+
+4. 这一批只动项目站点与 `$PROJ/.skills/`，**不产生 registry commit**。迁移记录里写清
+   `trash/<ts>` 与 `snapshots/prune-<ts>` 两个批次名。
+
+**回滚**：把 `$PROJ/.skills/trash/<ts>/*` 移回 `$PROJ/.codebuddy/skills/`；或从
+`$PROJ/.skills/snapshots/prune-<ts>/` 整树取回。
+
+## 3. 迁移后
+
+### 3.1 重跑 /setup-matt-pocock-skills
+
+刷新 `docs/agents/issue-tracker.md`，把 v1.3.2 的模板修正带进来。
+
+### 3.2 验收
+
+- `skills status` 全绿：无 drift / behind / diverged / orphan；`held` 与 `baseline-behind` 属预期。
+- `skills dashboard -o <path>` 能直接读同一份 `status.json`。
+- 让 agent 实际跑一次 `teach` 与 `my-code-review`，确认能加载（不只看文件在）。
+
+### 3.3 回滚演练
+
+挑一个有 `deploy-*` 快照的技能（第 ① 批的 `implement`，或第 ② 批被覆盖过的两个之一），删掉它的投射目录 →
+`skills restore <name>` → 技能可用；
+`prune --apply` 的东西能从 `trash/` 捞回。
+
+### 3.4 逃生舱
+
+保留到至少一次完整 `sync` + 一次 `upgrade` 之后。
+
+## 4. 删除清单与已知影响
+
+### 4.1 删除清单（11 + 1）
+
+`~/.codebuddy/skills` 里 11 个：
+
+`readme-template` / `meoo-cli` / `tencent-meeting-mcp` / `git-commit` / `github-issues` /
+`ponytail` / `ponytail-audit` / `ponytail-debt` / `ponytail-gain` / `ponytail-help` / `ponytail-review`
+
+另外只在 `~/.agents/skills` 的 `find-skills`，随该目录整体移除。
+
+- **不留墓碑**：不写 `aliases.json` 的 `deleted` 记录；旧名不进新模型。
+- 现有符号链接技能全在删除清单里，因此无需实体化；保留的技能一律是真实目录。
+
+### 4.2 已知影响
+
+- 删掉 `tencent-meeting-mcp` 后，腾讯会议相关能力从技能层消失。
+- `git-commit` / `github-issues` 删除后，`/commit` 与 issue 增删改依赖模型原生能力与 `triage` / `to-tickets`。
+- `~/.agents/skills` 移除后，若另有工具在读该路径会失配；本期按「CodeBuddy 单环境」前提处理。
+- `my-code-review` 依赖 `~/.codebuddy/code-standards/`；该依赖不随技能搬，迁移后仍需本机存在。
+- `implement` 的历史补丁不再重新打：`vendor/` 里保持上游原文，补丁改由 `overrides/implement/override.json` 渲染。
+
+## 5. 范围
+
+- **只做本机。** 其他机器等其项目接入后再单独做。
+- 本机只有 `mine/.codebuddy/skills` 有 34 个僵尸副本；`huawei-health-bridge` / `flowable-plus` / `jw-zhyg-api`
+  本机不存在，按「另一台机器」处理，discover 跳过、不报错。
+- 首次真实写入只允许落在 registry 管理的技能目录；`orphan` 一个不动（第 ③ 批是唯一例外，且必须先 dry-run 逐名核对）。
