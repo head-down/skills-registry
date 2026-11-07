@@ -4,7 +4,7 @@ import { CliError } from "./errors.js";
 import { requireCleanRegistry, runGit, shortHeadSha } from "./git.js";
 import { diffHashes, hashDirectory } from "./hash.js";
 import { writeJsonFile } from "./json.js";
-import { readProjectManifest, readState, type SiteState } from "./local-files.js";
+import { readProjectManifest, readState, type SiteState, type StateSkill } from "./local-files.js";
 import { readRegistry, type RegistryIndex, type RegistrySkill } from "./registry.js";
 import {
   expandPath,
@@ -95,7 +95,7 @@ export function runCollect(options: CollectOptions): CollectRun {
     const actual = hashDirectory(deployDir);
     const recorded = entry.rendered_sha256 ?? entry.source_sha256 ?? {};
     const drift = diffHashes(recorded, actual);
-    const skill = collectibleSkill(index, name, options.project, entry.origin);
+    const skill = collectibleSkill(index, name, options.project, entry);
 
     if (skill === null) {
       // 显式点名一律报错；不带名字时只有真有改动才打断，安静的引用不打扰人。
@@ -179,10 +179,10 @@ function collectibleSkill(
   index: RegistryIndex,
   name: string,
   projectMode: boolean,
-  origin: unknown,
+  entry: StateSkill,
 ): RegistrySkill | null {
   if (projectMode) {
-    if (!originIsProjectOwned(origin)) return null;
+    if (!isProjectOwned(entry)) return null;
     const skill = index.projectSkills.get(name);
     return skill === undefined ? null : skill;
   }
@@ -190,11 +190,18 @@ function collectibleSkill(
   return skill !== undefined && skill.scope === "fork" ? skill : null;
 }
 
-/** 无 origin 的旧记录交给 registry 判定；有 origin 时只有 project 才是项目自有。 */
-function originIsProjectOwned(origin: unknown): boolean {
+/**
+ * 无 origin 的旧记录交给 registry 判定；有 origin 时只有 project 才是项目自有。
+ * origin 说自己是 project 但 target 不带 project: 前缀，说明这条记录不属于项目站点，
+ * 宁可当引用拒绝，也不按错误记录改写 registry。
+ */
+function isProjectOwned(entry: StateSkill): boolean {
+  const origin = entry.origin;
   if (origin === null || typeof origin !== "object" || Array.isArray(origin)) return true;
   const type = (origin as Record<string, unknown>).type;
-  return typeof type !== "string" || type === "project";
+  if (typeof type !== "string") return true;
+  if (type !== "project") return false;
+  return typeof entry.target === "string" && entry.target.startsWith("project:");
 }
 
 function referenceMessage(index: RegistryIndex, name: string, projectMode: boolean): string {

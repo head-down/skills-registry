@@ -251,6 +251,28 @@ for (const origin of REFERENCE_ORIGINS) {
   });
 }
 
+test("collect --project 不收回 target 不是 project: 前缀的记录", (t) => {
+  const world = createWorld();
+  t.after(() => world.dispose());
+  const deployDir = projectReference(world, { type: "project" });
+  const statePath = join(projectMetaDir(world), "state.json");
+  const state = JSON.parse(readFileSync(statePath, "utf8")) as {
+    skills: Record<string, { target: string }>;
+  };
+  const entry = state.skills.demo;
+  assert.ok(entry !== undefined);
+  entry.target = "codebuddy-global";
+  writeJson(statePath, state);
+  writeFileSync(join(deployDir, "SKILL.md"), "---\nname: demo\ndescription: 演示技能\n---\n\n改过。\n");
+  const before = commitCount(world);
+
+  const result = world.run(["collect", "--project"], { cwd: world.project });
+
+  assert.equal(result.code, 1);
+  assert.match(result.stderr, /引用只读，改请 fork/);
+  assert.equal(commitCount(world), before);
+});
+
 test("collect 在没有部署记录时给出可读错误", (t) => {
   const world = createWorld();
   t.after(() => world.dispose());
