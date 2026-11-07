@@ -15,10 +15,11 @@ import { CliError } from "./errors.js";
  *
  * SKILLS_TEST_RENAME_FAIL 只在测试里用：取值是 errno 名（EXDEV 走跨卷回退，
  * 其它值走失败 + 回滚），用来在进程边界稳定复现换入失败。生产不要设置。
+ * 旧名 SKILLS_TEST_FAIL_RENAME 继续认，避免照旧文档手工验的人以为注入生效了。
  */
 export function moveDirectory(from: string, to: string): void {
   try {
-    const injected = process.env.SKILLS_TEST_RENAME_FAIL;
+    const injected = process.env.SKILLS_TEST_RENAME_FAIL ?? process.env.SKILLS_TEST_FAIL_RENAME;
     if (injected !== undefined && injected.length > 0) {
       const error = new Error(`由 SKILLS_TEST_RENAME_FAIL=${injected} 注入的换入失败`);
       (error as NodeJS.ErrnoException).code = injected;

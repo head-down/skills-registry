@@ -201,7 +201,8 @@ test("换入失败时不丢部署内容、不写 last_restore", (t) => {
   const before = entryOf(world, "fresh");
   const textBefore = deployedText(world, "fresh");
 
-  const result = world.run(["restore", "fresh"], { env: world.env({ SKILLS_TEST_RENAME_FAIL: "EACCES" }) });
+  // 用旧名注入：两个变量名都得认（团队文档里两种写法都出现过）。
+  const result = world.run(["restore", "fresh"], { env: world.env({ SKILLS_TEST_FAIL_RENAME: "EACCES" }) });
 
   assert.equal(result.code, 1, result.stdout);
   assert.match(result.stderr, /换入 .* 失败/);
