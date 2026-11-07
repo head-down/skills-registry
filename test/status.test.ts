@@ -535,7 +535,8 @@ test("lock.json 是上游权威：version / pinned / held_ref 取自 lock", (t) 
   writeState(world, "global", { vendored: { rendered: files } });
 
   assert.equal(world.run(["status"]).code, 0);
-  const skill = (readStatus(world).skills as Record<string, unknown>[])[0];
+  // 按 name 取：skills[] 的顺序不是契约。
+  const skill = (readStatus(world).skills as Record<string, unknown>[]).find((entry) => entry.name === "vendored");
   assert.equal(skill?.version, "1.3.1");
   assert.equal(skill?.pinned, "v1.3.1");
   assert.equal(skill?.held_ref, "v1.3.1");
@@ -554,4 +555,34 @@ test("--json 时 stdout 只有 JSON，告警仍走 stderr", (t) => {
   assert.deepEqual(parsed, readStatus(world));
   assert.match(result.stderr, /未纳管的技能（orphan）/);
   assert.doesNotMatch(result.stdout, /警告|全局站点 \//);
+});
+
+test("记录文件损坏时降级为 unreadable-record 告警，status 仍退出 0", (t) => {
+  const world = createWorld();
+  t.after(() => world.dispose());
+  writeConfig(world);
+
+  const files = skillFiles("broken-state");
+  writeRegistrySkill(world, "public/broken-state", files);
+  deploySkill(globalDeployDir(world), "broken-state", files);
+  writeFileSync(join(globalMetaDir(world), "state.json"), "{ 这不是 JSON\n");
+  writeFileSync(join(world.registry, "lock.json"), "{ 这也不是 JSON\n");
+
+  const result = world.run(["status"]);
+
+  assert.equal(result.code, 0, result.stderr);
+  assert.match(result.stderr, /state\.json 无法读取/);
+  assert.match(result.stderr, /lock\.json 无法读取/);
+  assert.match(result.stderr, /本次按没有该记录计算/);
+  assert.doesNotMatch(result.stderr, /内部错误/);
+
+  const doc = readStatus(world);
+  const warnings = doc.warnings as { code: string; message: string }[];
+  assert.ok(warnings.some((entry) => entry.code === "unreadable-record" && entry.message.includes("state.json")));
+  assert.ok(warnings.some((entry) => entry.code === "unreadable-record" && entry.message.includes("lock.json")));
+
+  // 受影响技能按「没有该记录」计算：state 坏了就当未部署。
+  const skill = (doc.skills as { name: string; status: string }[]).find((entry) => entry.name === "broken-state");
+  assert.equal(skill?.status, "missing");
+  assert.equal((doc.summary as Record<string, number>).missing, 1);
 });

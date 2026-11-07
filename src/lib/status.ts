@@ -9,8 +9,10 @@ import {
   readProjectManifest,
   readSnapshots,
   readState,
+  type AliasEntry,
   type SnapshotRecord,
 } from "./local-files.js";
+import { compareKeys } from "./order.js";
 import { GLOBAL_TARGET, expandPath, findProjectRoot, globalSite, isDirectory, loadConfig, projectSite, type Site } from "./sites.js";
 import { readRegistry, targetsGlobal, type RegistrySkill } from "./registry.js";
 import {
@@ -137,8 +139,15 @@ export function computeStatus(options: { cwd: string; home: string }): StatusRun
   const config = loadConfig(options.home);
   const global = globalSite(options.home, config);
 
+  // 诊断命令不因一份坏记录整轮失败：容器先备好，读盘一律走 readRecordOrWarn。
+  const warnings: WarningDocument[] = [];
+  const warningLines: string[] = [];
+
   const projectRoot = findProjectRoot(options.cwd);
-  const manifest = projectRoot === null ? null : readProjectManifest(projectRoot);
+  const manifestPath = projectRoot === null ? null : join(projectRoot, ".skills.json");
+  const manifest = projectRoot === null || manifestPath === null
+    ? null
+    : readRecordOrWarn(manifestPath, "global", () => readProjectManifest(projectRoot), warnings, warningLines);
   const projectName = projectRoot === null ? null : manifest?.project ?? basename(projectRoot);
   const project = projectRoot === null ? null : projectSite(projectRoot, projectName ?? basename(projectRoot));
 
@@ -151,15 +160,40 @@ export function computeStatus(options: { cwd: string; home: string }): StatusRun
   });
   const overrides = readOverrides(registryRoot);
   assertOverrideScopes(overrides, index);
-  const lock = readLock(registryRoot);
-  const aliases = readAliases(registryRoot);
+  // 坏掉的 lock / aliases / state 一律降级成告警：受影响技能按「无该记录」计算。
+  const lock = registryRoot === null
+    ? null
+    : readRecordOrWarn(join(registryRoot, "lock.json"), "global", () => readLock(registryRoot), warnings, warningLines);
+  const aliases = (registryRoot === null
+    ? null
+    : readRecordOrWarn<Map<string, AliasEntry>>(
+      join(registryRoot, "aliases.json"),
+      "global",
+      () => readAliases(registryRoot),
+      warnings,
+      warningLines,
+    )) ?? new Map<string, AliasEntry>();
   // 观测只读：status 永不联网，也不改写这份快照。
   const upstream = readUpstream(global.meta_dir);
 
   const globalNames = scanSkillNames(global.deploy_dir);
   const projectNames = project === null ? new Set<string>() : scanSkillNames(project.deploy_dir);
-  const globalState = readState(global.meta_dir);
-  const projectState = project === null ? null : readState(project.meta_dir);
+  const globalState = readRecordOrWarn(
+    join(global.meta_dir, "state.json"),
+    "global",
+    () => readState(global.meta_dir),
+    warnings,
+    warningLines,
+  );
+  const projectState = project === null
+    ? null
+    : readRecordOrWarn(
+      join(project.meta_dir, "state.json"),
+      project.id,
+      () => readState(project.meta_dir),
+      warnings,
+      warningLines,
+    );
 
   const declined = manifest?.declined ?? [];
   const declinedNames = new Set(declined.map((entry) => entry.name));
@@ -192,8 +226,6 @@ export function computeStatus(options: { cwd: string; home: string }): StatusRun
       .sort();
 
   const anomalies: OrphanDocument[] = [];
-  const warnings: WarningDocument[] = [];
-  const warningLines: string[] = [];
 
   // zombie 优先：名字已在 aliases.json 标删除，盘上还在就是死名。
   for (const name of [...globalNames].sort()) {
@@ -310,7 +342,7 @@ export function computeStatus(options: { cwd: string; home: string }): StatusRun
     ? []
     : declined
       .map((entry) => ({ name: entry.name, site: project.id, reason: entry.reason }))
-      .sort((left, right) => left.name.localeCompare(right.name));
+      .sort((left, right) => compareKeys(left.name, right.name));
 
   const projects: ProjectDocument[] = [];
   if (project !== null) {
@@ -329,8 +361,10 @@ export function computeStatus(options: { cwd: string; home: string }): StatusRun
   const snapshots = [
     ...readSnapshots(global.meta_dir, "global"),
     ...(project === null ? [] : readSnapshots(project.meta_dir, project.id)),
-  ].sort((left, right) => `${left.ts}|${left.site}|${left.reason}|${left.name ?? ""}`
-    .localeCompare(`${right.ts}|${right.site}|${right.reason}|${right.name ?? ""}`));
+  ].sort((left, right) => compareKeys(
+    `${left.ts}|${left.site}|${left.reason}|${left.name ?? ""}`,
+    `${right.ts}|${right.site}|${right.reason}|${right.name ?? ""}`,
+  ));
 
   const doc: StatusDocument = {
     schema_version: 1,
@@ -341,8 +375,10 @@ export function computeStatus(options: { cwd: string; home: string }): StatusRun
     skills,
     orphans: sortAnomalies(anomalies),
     declined: declinedDocuments,
-    warnings: warnings.sort((left, right) => `${left.site}|${left.name}|${left.code}`
-      .localeCompare(`${right.site}|${right.name}|${right.code}`)),
+    warnings: warnings.sort((left, right) => compareKeys(
+      `${left.site}|${left.name}|${left.code}`,
+      `${right.site}|${right.name}|${right.code}`,
+    )),
     snapshots,
     last_clean_sync: globalState?.last_clean_sync ?? null,
     projects,
@@ -353,7 +389,7 @@ export function computeStatus(options: { cwd: string; home: string }): StatusRun
     if (anomaly.kind !== "orphan") continue;
     orphanCounts.set(anomaly.site, (orphanCounts.get(anomaly.site) ?? 0) + 1);
   }
-  for (const [site, count] of [...orphanCounts].sort(([left], [right]) => left.localeCompare(right))) {
+  for (const [site, count] of [...orphanCounts].sort(([left], [right]) => compareKeys(left, right))) {
     const label = site === "global" ? "全局站点" : `项目 ${site} `;
     warningLines.push(`警告：${label}有 ${count} 个未纳管的技能（orphan）`);
   }
@@ -428,20 +464,22 @@ function buildSkillDocument(
   const pack = skill.pack ?? skill.intent.upstream ?? null;
   const lockPack = pack === null ? undefined : lock?.packs[pack];
 
-  // 上游四词只由 lock.json + upstream.json 推出；没有观测就一个都不产生。
+  // held 只看 lock.hold 是否存在：有意停留不需要观测，有观测时补一句上游已到哪。
+  // 其余三词（behind / diverged / baseline-behind）都是相对观测的判断，没有观测不产生。
   let note: string | null = null;
   let behind: { pinned: string; latest: string } | null = null;
   const observation = pack === null ? undefined : upstream?.packs[pack];
   const pinnedRef = lockPack?.resolved_ref ?? skill.intent.pinned ?? null;
   const heldRef = lockPack?.hold?.ref ?? null;
-  if (observation !== undefined && status !== "override-stale") {
+  if (status !== "override-stale" && heldRef !== null && heldRef.length > 0) {
+    // 刻意的决定：只留一行提示，不告警。
+    status = "held";
+    const latest = observation?.latest_ref ?? null;
+    note = latest === null ? `held at ${heldRef}` : `held at ${heldRef}（上游已有 ${latest}）`;
+  } else if (observation !== undefined && status !== "override-stale") {
     const latest = observation.latest_ref;
     const baseline = baselineCommitOf(skill);
-    if (heldRef !== null && heldRef.length > 0) {
-      // 刻意的决定：只留一行提示，不告警。
-      status = "held";
-      note = `held at ${heldRef}（上游已有 ${latest}）`;
-    } else if (skill.scope === "fork" && baseline !== null && baseline !== observation.latest_commit) {
+    if (skill.scope === "fork" && baseline !== null && baseline !== observation.latest_commit) {
       // 自有变体可以长期停在旧基线上：只提示，不阻断。
       status = "baseline-behind";
       note = `基线 ${baseline.slice(0, 7)} 落后上游 ${observation.latest_commit.slice(0, 7)}`;
@@ -493,6 +531,29 @@ function brokenSkillDocument(name: string, site: string): SkillDocument {
     last_restore: null,
     drift_files: [],
   };
+}
+
+/**
+ * 诊断型读盘：status 不得因为一份坏记录整轮失败。
+ * 坏文件降级成一条 unreadable-record 告警，并按「没有该记录」继续盘点，整体仍退出 0。
+ */
+function readRecordOrWarn<T>(
+  path: string,
+  site: string,
+  read: () => T | null,
+  warnings: WarningDocument[],
+  warningLines: string[],
+): T | null {
+  try {
+    return read();
+  } catch (error) {
+    // 底层读取错误通常已带路径；没带就补上，保证告警点名文件，然后再补「怎么继续」。
+    const detail = (error as Error).message;
+    const message = `${detail.includes(path) ? detail : `${path} 无法读取：${detail}`}；本次按没有该记录计算`;
+    warnings.push({ code: "unreadable-record", site, name: "", message });
+    warningLines.push(`警告：${message}`);
+    return null;
+  }
 }
 
 function tally(skills: readonly SkillDocument[], orphans: number): Record<string, number> {
@@ -557,11 +618,7 @@ function countsLine(summary: Record<string, number>): string {
 }
 
 function sortAnomalies(entries: OrphanDocument[]): OrphanDocument[] {
-  return [...entries].sort((left, right) => {
-    const bySite = left.site.localeCompare(right.site);
-    if (bySite !== 0) return bySite;
-    const byKind = left.kind.localeCompare(right.kind);
-    if (byKind !== 0) return byKind;
-    return left.name.localeCompare(right.name);
-  });
+  return [...entries].sort((left, right) => compareKeys(left.site, right.site)
+    || compareKeys(left.kind, right.kind)
+    || compareKeys(left.name, right.name));
 }

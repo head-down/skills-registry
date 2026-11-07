@@ -131,6 +131,11 @@ test("上游不可达时 check 打印查不到并以 1 退出，绝不把失败�
 });
 
 
+/** 按 name 取技能记录：skills[] 的顺序不是契约。 */
+function skillOf(world: ReturnType<typeof createWorld>, name: string): Record<string, unknown> | undefined {
+  return (readStatus(world).skills as Record<string, unknown>[]).find((entry) => entry.name === name);
+}
+
 function vendoredWorld(world: ReturnType<typeof createWorld>, hold?: Record<string, unknown>): Record<string, string> {
   writeConfig(world);
   const files = skillFiles("demo", {
@@ -181,7 +186,7 @@ test("status：resolved_ref 落后 latest_ref 时报 behind 并告警", (t) => {
 
   assert.equal(result.code, 0, result.stderr);
   const doc = readStatus(world);
-  const skill = (doc.skills as Record<string, unknown>[])[0];
+  const skill = skillOf(world, "demo");
   assert.equal(skill?.status, "behind");
   assert.equal((doc.summary as Record<string, number>).behind, 1);
   assert.match(result.stderr, /落后/);
@@ -197,7 +202,7 @@ test("status：hold 存在时报 held，一行提示且不告警", (t) => {
 
   assert.equal(result.code, 0, result.stderr);
   const doc = readStatus(world);
-  assert.equal((doc.skills as Record<string, unknown>[])[0]?.status, "held");
+  assert.equal(skillOf(world, "demo")?.status, "held");
   assert.equal((doc.summary as Record<string, number>).held, 1);
   assert.match(result.stdout, /held at v1\.0\.0（上游已有 v1\.1\.0）/);
   assert.doesNotMatch(result.stderr, /落后/);
@@ -212,18 +217,18 @@ test("status：既 drift 又 behind 时是 diverged", (t) => {
 
   assert.equal(world.run(["status"]).code, 0);
   const doc = readStatus(world);
-  assert.equal((doc.skills as Record<string, unknown>[])[0]?.status, "diverged");
+  assert.equal(skillOf(world, "demo")?.status, "diverged");
   assert.equal((doc.summary as Record<string, number>).diverged, 1);
 });
 
-test("status：没有观测时不产生 behind / held / diverged", (t) => {
+test("status：没有观测时不产生 behind / diverged；没有 hold 也就不产生 held", (t) => {
   const world = createWorld();
   t.after(() => world.dispose());
   vendoredWorld(world);
 
   assert.equal(world.run(["status"]).code, 0);
   const doc = readStatus(world);
-  assert.equal((doc.skills as Record<string, unknown>[])[0]?.status, "clean");
+  assert.equal(skillOf(world, "demo")?.status, "clean");
   const summary = doc.summary as Record<string, number>;
   assert.equal(summary.behind, 0);
   assert.equal(summary.held, 0);
@@ -262,6 +267,6 @@ test("status：fork 基线落后上游报 baseline-behind，只提示不阻断",
 
   assert.equal(result.code, 0, result.stderr);
   const doc = readStatus(world);
-  assert.equal((doc.skills as Record<string, unknown>[])[0]?.status, "baseline-behind");
+  assert.equal(skillOf(world, "forkdemo")?.status, "baseline-behind");
   assert.equal((doc.summary as Record<string, number>)["baseline-behind"], 1);
 });
