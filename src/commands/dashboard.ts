@@ -85,6 +85,8 @@ function sitePrefix(site: string | null): string {
 
 interface SkillRow {
   name: string;
+  /** 技能所在站点：global 或项目名；旧契约缺这个字段时按 global 处理。 */
+  site: string;
   scope: string | null;
   status: string;
   version: string | null;
@@ -147,10 +149,13 @@ function renderDashboard(doc: Record<string, unknown>): string {
   const site = text(doc.site);
   const summary = record(doc.summary);
 
-  const skills: SkillRow[] = list(doc.skills).map((entry) => {
+  // 同名技能可以全局与项目站点各有一条，按 (name, site) 去重后再展示。
+  const byKey = new Map<string, SkillRow>();
+  for (const entry of list(doc.skills)) {
     const skill = record(entry);
-    return {
+    const row: SkillRow = {
       name: text(skill.name) ?? "",
+      site: text(skill.site) ?? "global",
       scope: text(skill.scope),
       status: text(skill.status) ?? "missing",
       version: text(skill.version),
@@ -158,7 +163,11 @@ function renderDashboard(doc: Record<string, unknown>): string {
       pinned: text(skill.pinned),
       drift_files: list(skill.drift_files).filter((file): file is string => typeof file === "string"),
     };
-  }).sort((left, right) => compareKeys(left.name, right.name));
+    const key = `${row.site}|${row.name}`;
+    if (!byKey.has(key)) byKey.set(key, row);
+  }
+  const skills = [...byKey.values()]
+    .sort((left, right) => compareKeys(`${left.name}|${left.site}`, `${right.name}|${right.site}`));
 
   const orphanCount = typeof summary.orphans === "number" ? count(summary.orphans) : list(doc.orphans).length;
   const anomalies: AnomalyRow[] = list(doc.orphans).map((entry) => {
@@ -250,12 +259,12 @@ function renderDashboard(doc: Record<string, unknown>): string {
       parts.push('<p class="empty">无</p>');
     } else {
       parts.push("<table>");
-      parts.push("<thead><tr><th>name</th><th>scope</th><th>status</th><th>version</th><th>upstream</th><th>pinned</th><th>drift_files</th></tr></thead>");
+      parts.push("<thead><tr><th>name</th><th>site</th><th>scope</th><th>status</th><th>version</th><th>upstream</th><th>pinned</th><th>drift_files</th></tr></thead>");
       parts.push("<tbody>");
       for (const row of group.rows) {
         const drift = row.drift_files.length === 0 ? "—" : row.drift_files.map((file) => esc(file)).join(", ");
         parts.push(
-          `<tr><td><code>${esc(row.name)}</code></td><td>${esc(row.scope ?? "—")}</td><td>${esc(row.status)}</td><td>${esc(row.version ?? "—")}</td><td>${esc(row.upstream ?? "—")}</td><td>${esc(row.pinned ?? "—")}</td><td>${drift}</td></tr>`,
+          `<tr><td><code>${esc(row.name)}</code></td><td>${esc(row.site)}</td><td>${esc(row.scope ?? "—")}</td><td>${esc(row.status)}</td><td>${esc(row.version ?? "—")}</td><td>${esc(row.upstream ?? "—")}</td><td>${esc(row.pinned ?? "—")}</td><td>${drift}</td></tr>`,
         );
       }
       parts.push("</tbody>");

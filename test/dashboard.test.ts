@@ -230,3 +230,27 @@ test("dashboard 对缺失的可选字段容错，输出空态而不是崩溃", (
   assert.match(board.html, /无/);
   assert.doesNotMatch(board.stderr, /内部错误/);
 });
+
+test("dashboard 按 (name, site) 去重：同名技能在全局与项目各列一条", (t) => {
+  const world = createWorld();
+  t.after(() => world.dispose());
+
+  const doc = contractDoc();
+  doc.skills = [
+    { name: "grilling", site: "global", scope: "vendor", status: "clean", version: "1.0.0", upstream: "pack", pinned: "v1.0.0", drift_files: [] },
+    { name: "grilling", site: "mine", scope: "project", status: "drifted", version: null, upstream: null, pinned: null, drift_files: ["SKILL.md"] },
+    { name: "grilling", site: "global", scope: "vendor", status: "clean", version: "1.0.0", upstream: "pack", pinned: "v1.0.0", drift_files: [] },
+    { name: "gone", site: "mine", scope: "unknown", status: "broken-ref", version: null, upstream: null, pinned: null, drift_files: [] },
+  ];
+  doc.summary = { clean: 1, drifted: 1, "broken-ref": 1, orphans: 0 };
+
+  const board = render(world, doc);
+
+  assert.equal(board.code, 0, board.stderr);
+  const globalRows = board.html.match(/<tr><td><code>grilling<\/code><\/td><td>global<\/td><td>vendor<\/td>/g) ?? [];
+  const mineRows = board.html.match(/<tr><td><code>grilling<\/code><\/td><td>mine<\/td><td>project<\/td>/g) ?? [];
+  assert.equal(globalRows.length, 1, "重复的同站条目应折叠为一条");
+  assert.equal(mineRows.length, 1, "项目站点的那条要单独列出");
+  assert.match(board.html, /<td>global<\/td><td>vendor<\/td>/, "site 列在 scope 之前");
+  assert.match(board.html, /<td>unknown<\/td>/, "broken-ref 的 scope 原样渲染");
+});
