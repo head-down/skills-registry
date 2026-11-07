@@ -18,6 +18,7 @@ export const command: Command = {
 
     const run = runSync({
       home: homeDir(),
+      cwd: process.cwd(),
       dryRun: flags["dry-run"] === true,
       force: flags.force === true,
     });
