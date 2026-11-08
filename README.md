@@ -130,6 +130,20 @@ npm test
 - 每个测试自建隔离世界：临时 HOME、临时中心仓、临时项目、本地 git 仓库充当上游；不联网，互不共享状态。
 - 端到端链路见 `test/e2e.test.ts`：采纳 → sync → status → check → upgrade → restore → unadopt。
 
+## 闸门
+
+三道，越靠前越快：
+
+```bash
+npm run hooks:install   # 每个克隆跑一次，启用 .githooks
+```
+
+- **pre-commit**：`npm run build`（tsc + 命令表生成校验），秒级。
+- **pre-push**：`npm run build && npm test`，全量。
+- **CI**（`.github/workflows/ci.yml`）：push / PR 上跑同样两条，并检查 `src/commands/index.ts` 没有被手改。
+
+急着提交可以 `git commit --no-verify`，但推送前那道别跳。
+
 ## 设计
 
 完整方案见 [DESIGN.md](DESIGN.md)：术语表、数据模型、投射规则、引用、覆盖层、采纳与撤销、上游检测与留存、

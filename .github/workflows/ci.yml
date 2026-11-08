@@ -1,0 +1,23 @@
+name: ci
+
+on:
+  push:
+    branches: [main, "feat/**", "ticket/**", "fix/**"]
+  pull_request:
+
+jobs:
+  verify:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+      - run: npm ci
+      - name: 构建（含命令表生成）
+        run: npm run build
+      - name: 生成产物入库后不得被手改
+        run: git diff --exit-code -- src/commands/index.ts
+      - name: 全量测试
+        run: npm test
