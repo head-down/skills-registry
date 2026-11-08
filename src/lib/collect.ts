@@ -4,7 +4,7 @@ import { deriveEdits, readTree, registryRelative } from "./derive-edits.js";
 import { CliError } from "./errors.js";
 import { requireCleanRegistry, runGit, shortHeadSha } from "./git.js";
 import { writeJsonFile } from "./json.js";
-import { diffHashes, hashDirectory } from "./hash.js";
+import { diffHashes, hashBuffer, hashDirectory } from "./hash.js";
 import { readProjectManifest, readState, writeStateFile, type StateSkill } from "./local-files.js";
 import {
   assertOverrideScopes,
@@ -403,7 +403,12 @@ function collectAsOverride(input: {
   };
 }
 
-/** 覆盖层的最终校验：按记录回放一遍，必须与部署目录逐字节相同。 */
+/**
+ * 覆盖层的最终校验：按记录回放一遍，必须与部署目录一致。
+ *
+ * 比对口径与状态哈希相同（CRLF 归一后逐字节）：渲染统一产出 LF，而 Windows 检出与部署副本可能是
+ * CRLF，直接比原始字节会让「首次收编」在 CRLF 环境里必然失败。
+ */
 function verifyRendered(
   skill: RegistrySkill,
   record: OverrideRecord,
@@ -417,7 +422,7 @@ function verifyRendered(
   const deployed = readTree(deployDir);
   for (const [file, bytes] of render.files) {
     const actual = deployed.get(file);
-    if (actual === undefined || !actual.equals(bytes)) {
+    if (actual === undefined || hashBuffer(actual) !== hashBuffer(bytes)) {
       throw new CliError(`${name} 的覆盖层回放后 ${file} 与部署内容不一致，拒绝写入`);
     }
   }

@@ -119,6 +119,25 @@ test("collect --to override：把项目里的文本改动收成覆盖层，sync 
   assert.match(readFileSync(deployedSkill(world), "utf8"), /正文（改）。/);
 });
 
+test("collect --to override：部署副本是 CRLF 也能收编，sync 不改写它的换行", (t) => {
+  const world = projectWorld();
+  t.after(() => world.dispose());
+
+  const path = deployedSkill(world);
+  const crlf = `${readFileSync(path, "utf8").replace(/\r?\n/g, "\r\n")}正文（改）。\r\n`;
+  writeFileSync(path, crlf);
+
+  const result = world.run(["collect", "demo", "--to", "override", "--reason", "CRLF 环境收编", "--project"], { cwd: world.project });
+  assert.equal(result.code, 0, result.stderr);
+
+  const record = JSON.parse(readFileSync(overridePath(world), "utf8")) as { edits: { find: string; replace: string }[] };
+  assert.match(record.edits[0]?.replace ?? "", /正文（改）。/);
+
+  const synced = world.run(["sync"], { cwd: world.project });
+  assert.equal(synced.code, 0, synced.stderr);
+  assert.equal(readFileSync(path, "utf8"), crlf, "回放与部署一致时 sync 不该改写字节");
+});
+
 test("collect --to override：新增文件表达不了，明确拒绝并指向 fork", (t) => {
   const world = projectWorld();
   t.after(() => world.dispose());
