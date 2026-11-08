@@ -393,3 +393,13 @@ summary: clean 28, overridden 1, orphans 0, drifted 0, missing 0
 - 逃生舱 `~/.codebuddy/skills.bak-20261108`（39 项）与 `~/.agents/skills.bak-20261108`（28 项）保留，至少跑过一次完整 `sync` + 一次 `upgrade` 后再删。
 - 未做：`skills check` 联网观测、`upgrade --to` 回滚演练、`dashboard` 出图、让 agent 真调一次 `teach` 与 `my-code-review`。
 
+
+### 6.5 验收补测（同日）
+
+- `npm test`：180/180 通过（两次，含 pre-push 钩子里的全量跑）。
+- `skills check`：**不通过**。报「新增 0，删除 27，变更 0」——上游 v1.3.x 的 `skills/<分类>/<技能>` 嵌套布局让 `upstreamSkillNames()` 一个都认不出。缺陷单 `.scratch/issue-14-upstream-nested-layout.md`。
+- `skills upgrade --to v1.3.1`：**不通过**，同一根因，命令失败关闭（lock 未改、未产生提交，这是对的）。
+- `skills dashboard`：通过，8.6 KB 自包含 HTML，直接读 `status.json`。
+- `skills restore`：通过。演练在可抛弃 HOME 里做：种 `deploy-implement-<ts>` 快照 → 改坏 `SKILL.md` → `restore implement --from`，文件还原、`state.json` 记 `last_restore`。真实站点全程未被触碰。
+- 未做：让 agent 真调一次 `teach` 与 `my-code-review`。
+
