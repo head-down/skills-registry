@@ -1,5 +1,6 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { generateCommandsIndex } from "./gen-commands-index.mjs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -15,6 +16,14 @@ function gitSha() {
     if (/^[0-9a-f]{7,}$/.test(sha)) return sha.slice(0, 7);
   }
   return "0000000";
+}
+
+// 命令注册表是生成产物：目录与 docs/contracts/commands.md 不一致时构建直接失败。
+try {
+  generateCommandsIndex(root);
+} catch (error) {
+  process.stderr.write(`${error.message}\n`);
+  process.exit(1);
 }
 
 const tsc = join(root, "node_modules", "typescript", "bin", "tsc");

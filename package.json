@@ -8,6 +8,8 @@
     "node": ">=22"
   },
   "scripts": {
+    "gen": "node scripts/gen-commands-index.mjs",
+    "hooks:install": "node scripts/install-hooks.mjs",
     "build": "node scripts/build.mjs",
     "shim": "node scripts/install-shims.mjs",
     "pretest": "npm run build && tsc -p tsconfig.test.json",

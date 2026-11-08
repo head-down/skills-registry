@@ -1,3 +1,5 @@
+// 由 scripts/gen-commands-index.mjs 生成，请勿手改。
+// 顺序取自 docs/contracts/commands.md，即 --help 里的顺序。
 import { command as adoptCommand } from "./adopt.js";
 import { command as checkCommand } from "./check.js";
 import { command as collectCommand } from "./collect.js";
