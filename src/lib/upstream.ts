@@ -192,7 +192,14 @@ export function observePack(input: ObserveInput): UpstreamObservation {
     throw new CliError(reason.length > 0 ? reason : "无法连接");
   }
 
-  const tags = tagsAttempt.ok ? parseTags(tagsAttempt.stdout) : [];
+  // tag 列表查不到就不能算「上游没有版本 tag」：那会把主干头当成最新版写进观测，
+  // 于是每个技能都被报成 behind。拿不到就失败，绝不写假观测。
+  if (!tagsAttempt.ok) {
+    const reason = tagsAttempt.error ?? tagsAttempt.stderr.trim();
+    throw new CliError(reason.length > 0 ? reason : "读不到上游 tag 列表");
+  }
+
+  const tags = parseTags(tagsAttempt.stdout);
   const latestTag = pickLatestTag(tags);
   let latestRef: string;
   let latestCommit: string;
