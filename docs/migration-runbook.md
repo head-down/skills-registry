@@ -473,6 +473,33 @@ pingpong 里那份与 fork 逐字相同是设计如此——隔离级别就是�
 
 第三条只对全局技能成立；`project_only` 的技能只能走前两条。
 
-**缺口**：`collect` 目前只能回收到 fork / project，把「薄 delta」直接收成 override 还没有命令——
-通用型定制只能靠手写 `overrides/<name>/override.json`（`implement` 那份就是手写的）。这是下一步。
+**已补（同日，见 §6.10）**：`collect --to override` 把部署副本里的文本改动反推成覆盖层，不再需要手写
+`overrides/<name>/override.json`。
+
+
+
+### 6.10 通用定制回笼：collect --to override（同日）
+
+形态定案：
+
+- **override 是通用定制的默认形态**：换命令、改措辞、加一条规则，都是薄 delta。
+- **fork 只留给覆盖层表达不了的**：加辅助文件、删文件、整篇重写。不是「改动大就 fork」，是「锚点写不出来才 fork」。
+- **升格**：fork 出来的东西验证一段时间、确认要长期自己维护，就改成新名字的独立技能，不再挂在同名变体上。
+- 项目专属的改动仍然走 `projects/<p>`，不进 override——override 对所有站点生效，放进去就是误伤。
+
+实现要点：
+
+- `src/lib/derive-edits.ts`：行级 LCS 求替换区间，按需扩上下文直到 `find` 在文件里唯一；纯插入/删除也能表达。
+  拒绝四种：新增文件、删除文件、二进制变化、整文件替换（一行都没留下）；锚点扩到文件边界仍不唯一也拒绝。
+- `collect <name> --to override --reason <文本>`：只接受 public / vendor 引用技能。写盘前用 `renderOverride` 回放一遍，
+  渲染结果必须与部署目录逐字节相同，否则不写；`--dry-run` 只打印编辑；已有记录要重写必须 `--replace`（保留旧 `only_on`）。
+- 一个 commit `collect: <name> (override)`；回写 `source_sha256`（源）与 `rendered_sha256`（部署），`status` 随即为 `overridden`。
+- 不带 `--to override` 的 collect 行为不变；引用技能的报错改成指向「collect --to override 或 fork」。
+
+真机对照：拿 `vendor/matt-pocock/implement` 与全局站点已部署的 `implement`（套着那份手写覆盖层）跑推导，
+产出的 `find` / `replace` 与 `overrides/implement/override.json` **逐字相同**。
+
+测试 201 通过（新增 4 条：正常收编含 dry-run、新增文件拒绝、整文件重写拒绝、已有记录要求 `--replace`）。
+
+路径说明：`docs/customization-paths.md`（流程图 + 判据表 + 常见错法 + 状态词对照）。
 
