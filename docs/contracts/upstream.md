@@ -1,6 +1,7 @@
 # 上游观测与升级（T05 定稿）
 
-- 技能目录定位：从取件树里先认扁平布局 `skills/<name>/SKILL.md`，没有再把 `skills/` 下的子目录当分类目录、下探一层认 `skills/<分类>/<name>/SKILL.md`（mattpocock/skills 的 v1.3.x 就是后者）。混合布局两者都收，同名时浅层优先。`check` 与 `upgrade` 共用同一份名字→目录表，改布局解析只改这一处。
+- 技能目录定位（自适应，不绑定某一家布局）：先在 `lock.json` 的 `skill_root`（相对取件树根）里找，没写或指不到就依次试 `skills/`、`vendor/<pack>/`、仓库根；拿到根之后**往下最多 4 层**扫出所有自带 `SKILL.md` 的目录，名字取目录名。平铺、按分类分层、埋在更深的自定义目录都能认出来；同名时浅层优先。`check` 与 `upgrade` 共用这一份名字→目录表。
+- 识别不出来就失败、不猜：扫到 0 个技能、或同一深度撞名时命令退出 1 并提示写 `skill_root`；人给准路径后照常工作。这是「机器判断不了就交给人」的兜底，不做静默降级。
 - 观测文件：`~/.codebuddy/.skills/upstream.json`，形状
   `{ schema_version: 1, packs: { <pack>: { checked_at, latest_ref, latest_commit, added[], removed[], changed_files } } }`。
   它只是观测值：不提交、不写意图，随时过期；status 只读它，永不联网。

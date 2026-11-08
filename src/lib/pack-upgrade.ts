@@ -13,8 +13,9 @@ import {
   ensurePackTree,
   parseVersion,
   readUpstream,
+  assertUsableScan,
   runCheck,
-  upstreamSkillDirs,
+  scanUpstreamSkills,
   upstreamSkillRoot,
 } from "./upstream.js";
 
@@ -72,7 +73,7 @@ export function applyPackVersion(input: PackUpgradeInput): PackUpgradeResult {
   }
 
   // 方向先定，再决定要不要落盘：noop 不写任何文件。
-  const resolved = resolveContent(input, targetRef, timeoutMs);
+  const resolved = resolveContent(input, targetRef, timeoutMs, typed.skill_root);
   const direction = decideDirection({
     repoDir: resolved.repo_dir,
     oldRef: fromRef,
@@ -158,7 +159,12 @@ interface ResolvedContent {
 }
 
 /** 取件顺序：registry 已有注记 tag → 本地取件缓存 → 联机取上游；三者皆无则拒绝。 */
-function resolveContent(input: PackUpgradeInput, ref: string, timeoutMs: number): ResolvedContent {
+function resolveContent(
+  input: PackUpgradeInput,
+  ref: string,
+  timeoutMs: number,
+  skillRoot: string | undefined,
+): ResolvedContent {
   const tagName = `vendor/${input.pack}@${ref}`;
   const tagged = readTaggedContent(input.registryRoot, tagName, input.pack);
   if (tagged !== null) {
@@ -174,8 +180,10 @@ function resolveContent(input: PackUpgradeInput, ref: string, timeoutMs: number)
   const cache = join(input.home, ".codebuddy", ".skills-cache", input.pack);
   const cached = join(cache, ref.replace(/[^A-Za-z0-9._-]+/g, "_"));
   if (isDirectory(cached) && existsSync(cached)) {
-    const root = upstreamSkillRoot(cached, input.pack);
-    const dirs = upstreamSkillDirs(root);
+    const root = upstreamSkillRoot(cached, input.pack, skillRoot);
+    const scan = scanUpstreamSkills(root);
+    assertUsableScan(scan, input.pack, ref);
+    const dirs = scan.dirs;
     return {
       files: null,
       dirs,
@@ -201,8 +209,10 @@ function resolveContent(input: PackUpgradeInput, ref: string, timeoutMs: number)
   if (tree === null) {
     throw new CliError(`拿不到 ${input.pack}@${ref}：中心仓、取件缓存与上游都没有`);
   }
-  const root = upstreamSkillRoot(tree, input.pack);
-  const dirs = upstreamSkillDirs(root);
+  const root = upstreamSkillRoot(tree, input.pack, skillRoot);
+  const scan = scanUpstreamSkills(root);
+  assertUsableScan(scan, input.pack, ref);
+  const dirs = scan.dirs;
   return {
     files: null,
     dirs,

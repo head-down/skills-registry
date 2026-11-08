@@ -403,3 +403,16 @@ summary: clean 28, overridden 1, orphans 0, drifted 0, missing 0
 - `skills restore`：通过。演练在可抛弃 HOME 里做：种 `deploy-implement-<ts>` 快照 → 改坏 `SKILL.md` → `restore implement --from`，文件还原、`state.json` 记 `last_restore`。真实站点全程未被触碰。
 - 未做：让 agent 真调一次 `teach` 与 `my-code-review`。
 
+
+### 6.6 布局识别的自适应（同日）
+
+§6.5 那两个「不通过」已修，并顺手把识别逻辑从「只认 mattpocock 的摆法」改成自适应：
+
+- 技能根：`lock.json` 的 `skill_root`（相对取件树根）优先；没写或指不到就依次试 `skills/`、`vendor/<pack>/`、仓库根。
+- 根之下**最多下探 4 层**，凡自带 `SKILL.md` 的目录都算一个技能；平铺、按分类分层、埋在自定义目录都能认；同名时浅层优先。
+- 机器判断不了就失败、不猜：扫到 0 个技能、或同深度撞名 → 退出 1，错误信息直接给出 remedy（写 `skill_root`）。这是「兜底交给人」而不是静默降级。
+
+另修两处连带问题：来源没有提交号时 `resolved_commit` 写 null（否则回滚后被判 noop）；`ls-remote --tags` 失败时直接报错（否则会把主干头当最新版，让全部技能误报 behind）。
+
+测试 188 通过（新增 8 条：分类布局 check/upgrade、混合布局、同名浅层优先、未知提交号、超深目录报错、skill_root 生效、同深度撞名）。真机 `check` → v1.3.2（新增 11，删除 0，变更 0）。
+

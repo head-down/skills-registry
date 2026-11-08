@@ -228,8 +228,10 @@ export function observePack(input: ObserveInput): UpstreamObservation {
   let removed: string[] = [];
   let changed = 0;
   if (tree !== null) {
-    const root = upstreamSkillRoot(tree, input.pack);
-    const dirs = upstreamSkillDirs(root);
+    const root = upstreamSkillRoot(tree, input.pack, input.entry.skill_root);
+    const scan = scanUpstreamSkills(root);
+    assertUsableScan(scan, input.pack, latestRef);
+    const dirs = scan.dirs;
     const names = [...dirs.keys()].sort();
     added = names.filter((name) => !subset.includes(name)).sort();
     removed = subset.filter((name) => !dirs.has(name)).sort();
@@ -393,8 +395,25 @@ function pruneCache(cacheRoot: string): void {
   }
 }
 
-/** 上游仓库里技能所在的那一层：优先 skills/，其次 vendor/<pack>/，最后仓库根。 */
-export function upstreamSkillRoot(cloneDir: string, pack: string): string {
+/** 扫描时跳过的目录：版本库、依赖、构建产物，以及一切点号目录。 */
+const SKIP_DIRS = new Set([".git", "node_modules", "dist", "build", ".test-dist"]);
+
+export interface UpstreamSkillScan {
+  /** 技能名 → 绝对路径；同名时浅层优先。 */
+  dirs: Map<string, string>;
+  /** 同一深度出现两个同名技能：机器不猜，交给人用 skill_root 定根。 */
+  ambiguous: string[];
+}
+
+/**
+ * 上游仓库里技能所在的那一层：显式 skill_root 优先，其次 skills/、vendor/<pack>/，最后仓库根。
+ * skill_root 是相对取件树根的路径；写错或指不到目录就当没写，让下面的扫描兜住。
+ */
+export function upstreamSkillRoot(cloneDir: string, pack: string, explicit?: string | null): string {
+  if (typeof explicit === "string" && explicit.length > 0) {
+    const pinned = join(cloneDir, explicit);
+    if (isDirectory(pinned)) return pinned;
+  }
   const skills = join(cloneDir, "skills");
   if (isDirectory(skills)) return skills;
   const vendor = join(cloneDir, "vendor", pack);
@@ -403,29 +422,46 @@ export function upstreamSkillRoot(cloneDir: string, pack: string): string {
 }
 
 /**
- * 上游技能目录表：技能名 → 绝对路径。
+ * 扫出上游的技能目录：从 root 往下最多 maxDepth 层，凡是自己带 SKILL.md 的目录都算一个技能。
  *
- * 两种布局都要认：扁平 `skills/<name>/SKILL.md`，以及按分类的
- * `skills/<分类>/<name>/SKILL.md`（mattpocock/skills 的 v1.3.x 就是后者）。
- * 顶层有 SKILL.md 的目录算技能，没有的当分类目录、只再下探一层；
- * 混合布局两者都收，同名时浅层优先，结果不依赖 readdir 的返回顺序。
+ * 不假设固定的分类层级——有的包平铺、有的按分类、有的埋得更深。同名时浅层优先；
+ * 同深度撞名记为 ambiguous，由调用方决定是报错还是让人用 skill_root 指定根。
  */
-export function upstreamSkillDirs(root: string): Map<string, string> {
+export function scanUpstreamSkills(root: string, maxDepth = 4): UpstreamSkillScan {
   const dirs = new Map<string, string>();
-  if (!isDirectory(root)) return dirs;
-  const nested: string[] = [];
-  for (const name of subdirectoryNames(root)) {
-    if (existsSync(join(root, name, "SKILL.md"))) dirs.set(name, join(root, name));
-    else nested.push(name);
-  }
-  for (const category of nested) {
-    for (const name of subdirectoryNames(join(root, category))) {
-      if (dirs.has(name)) continue;
-      const dir = join(root, category, name);
-      if (existsSync(join(dir, "SKILL.md"))) dirs.set(name, dir);
+  const depths = new Map<string, number>();
+  const ambiguous: string[] = [];
+  if (!isDirectory(root)) return { dirs, ambiguous };
+
+  const record = (name: string, dir: string, depth: number): void => {
+    const known = depths.get(name);
+    if (known === undefined || depth < known) {
+      dirs.set(name, dir);
+      depths.set(name, depth);
+      return;
     }
-  }
-  return dirs;
+    if (depth === known && !ambiguous.includes(name)) ambiguous.push(name);
+  };
+
+  const walk = (dir: string, depth: number): void => {
+    for (const name of subdirectoryNames(dir)) {
+      if (SKIP_DIRS.has(name) || name.startsWith(".")) continue;
+      const child = join(dir, name);
+      if (existsSync(join(child, "SKILL.md"))) {
+        record(name, child, depth);
+        // 技能目录里的子目录是素材（lessons/、assets/），不是技能。
+        continue;
+      }
+      if (depth < maxDepth) walk(child, depth + 1);
+    }
+  };
+
+  walk(root, 1);
+  return { dirs, ambiguous };
+}
+
+export function upstreamSkillDirs(root: string, maxDepth = 4): Map<string, string> {
+  return scanUpstreamSkills(root, maxDepth).dirs;
 }
 
 export function upstreamSkillNames(root: string): string[] {
@@ -437,4 +473,24 @@ function subdirectoryNames(root: string): string[] {
     .filter((entry) => entry.isDirectory())
     .map((entry) => entry.name)
     .sort();
+}
+
+/**
+ * 布局识别不出来时的兜底：一个技能都没有、或者同深度撞名，都说明机器判断不了。
+ * 这时不猜——把 remedy 写进错误里，让人在 lock.json 用 skill_root 指定，而不是自己发明一个结果。
+ */
+export function assertUsableScan(scan: UpstreamSkillScan, pack: string, ref: string): void {
+  if (scan.ambiguous.length > 0) {
+    const names = scan.ambiguous.slice(0, 5).join("、");
+    throw new CliError(
+      `上游 ${pack}@${ref} 里 ${names} 同时出现在多个深度相同的目录，无法判断用哪一份；` +
+        `请在 lock.json 的 ${pack} 条目里写 skill_root，指向唯一的那层技能根（相对取件树根）`,
+    );
+  }
+  if (scan.dirs.size === 0) {
+    throw new CliError(
+      `上游 ${pack}@${ref} 里一个技能目录都没找到；` +
+        `若技能不在 skills/ 下，请在 lock.json 的 ${pack} 条目里写 skill_root（相对取件树根，例如 "pkg/skills"）`,
+    );
+  }
 }
