@@ -424,3 +424,28 @@ summary: clean 28, overridden 1, orphans 0, drifted 0, missing 0
 - **全局快照没动**：`snapshots gc --keep 3` 报「没有需要回收的快照」。`trimSnapshots` 是按 (站点, 技能) 分组裁剪的，29 份 deploy 快照每个技能只有 1 份，达不到阈值。这不是 bug，是我先前那句「gc 能收掉大部分」说错了——它们的语义是「每技能保留最近 N 份」，不是「全站只留 N 份」。
 - **issue-13 已修**：`prune` 在项目站点内可处置 `shadowed` 遮蔽副本（`src/lib/prune.ts` `planPrune`）。判据是 `site.project_root`——项目站点的 `target` 是 `project:<name>`，不是 null，用 target 区分会一项都列不出来。补了三条测试，全套 191 通过。
 
+
+
+### 6.8 teach 只能项目级：补 `project_only`（同日）
+
+收编 `forks/teach@custom` 后，真正缺的不是「激活它」，而是**没有一条机制能保证 teach 永不铺全局**。
+此前只靠 `targets: []` 这个默认值挡着——哪天有人把 `codebuddy-global` 加回去，sync 会照投不误。
+
+现在用声明 + 三处强制收口：
+
+- `skill.json` 新增 `project_only: true`（vendor teach 与 `forks/teach@custom` 都已标）。
+- 读注册表时校验：`project_only` 与 `targets` 含 `codebuddy-global` 同时出现 → 退出 1，不猜哪个算数。
+- `targetsGlobal()` 对它恒 false：全局投射与全局 `expectedGlobal` 都不再包含它。
+- 项目写 `mode: global` 引用它 → 判 `broken-ref`，理由直接给「只投项目站点，把引用改成 mode: project」。
+
+`active_forks` 的语义随之收窄：它只决定**项目站点拿到哪个变体**，不再可能产生全局副本。
+pingpong 里那份与 fork 逐字相同是设计如此——隔离级别就是项目级，不存在「全局版」需要对齐。
+
+顺手修的：`skills lint forks/teach@custom` 曾报 `name 与目录名不一致`（拿 `teach@custom` 当技能名）。
+`src/lib/lint.ts` 改为取 `@` 前那截，adopt 之外的直接 lint 也能过。
+
+测试 195 通过（新增 4 条：project_only 不铺全局、互斥声明失败、global 引用判失效、fork 目录名）。真机复核：
+`status` 29 clean + 1 overridden、warnings 0；全局站点 29 项且无 `teach`。
+
+**仍未定**：`active_forks` 是本机全局开关，一个 name 只能选一个变体——想让 pingpong 用定制版、mine 用上游版现在做不到。
+两条路都要改契约：`requires` 上按项目写变体，或把定制版落到 `projects/<p>/teach` 并让项目技能遮蔽同名引用。

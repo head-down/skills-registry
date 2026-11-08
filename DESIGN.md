@@ -147,6 +147,7 @@ skills-registry/
 ```
 
 - `targets: []` 表示不铺全局（v1 的 `exclusions` 归宿）。
+- `project_only: true` 表示**只投项目站点、永不进全局**；与 `targets` 同时列 `codebuddy-global` 是硬错（读注册表即退出 1，不猜哪个算数）。`teach` 用它：课程工作区建在当前目录，铺全局会把所有课程堆到一处。
 - `shadows` 只在 `adopt --shadow` 时写。
 - `adopted.why` 一句话落盘判定理由，看板直接显示，不需要每次重新纠结。
 - 需要解释的字段用 `_note`（JSON 没有注释）。
@@ -261,6 +262,7 @@ registry **不登记消费者**：它不知道谁在用，也不需要知道。�
 | `local/` | 全局站点 | 本机独占，不提交、不投射到别处 |
 | `requires[].mode = project` | 项目站点 | 引用例外，见 §6 |
 
+- **`project_only` 不参与全局投射**：`targetsGlobal()` 对它恒 false；项目写 `mode: global` 引用它时判 `broken-ref` 并提示改 `mode: project`。变体选择（`active_forks`）只决定项目站点拿到哪份，不产生全局副本。
 - **一律拷贝，不用符号链接 / junction**：链接让哈希不稳定（drift 判定失真），Windows 上还需开发者模式或管理员，git 提交后跨机易碎。保留下来的技能一律是真实目录。
 - 哈希前统一 CRLF → LF。
 - 站点上不属于 registry 的技能：**不删除**，标 `orphan`，等人 `adopt` 或 `prune`。
@@ -721,15 +723,19 @@ CLI 第一次真正写盘前，三条全过：
 
 ## 16. 验收清单
 
-- [ ] `status` 全绿：无 drift / behind / diverged / orphan；`held` 与 `baseline-behind` 属预期（迁移 runbook §2 第 ①–④ 批完成后，按 runbook §3.2 验收）
-- [ ] 站点清单与 registry 一致：39 → 28（26 vendor 加 2 public）（迁移 runbook §2 第 ③ 批完成后验收）
+- [x] `status` 全绿（2026-11-08 复核：29 clean + 1 overridden，warnings 0）：无 drift / behind / diverged / orphan；`held` 与 `baseline-behind` 属预期（迁移 runbook §2 第 ①–④ 批完成后，按 runbook §3.2 验收）
+- [x] 站点清单与 registry 一致：39 → 28（26 vendor 加 2 public），后加 `tts-speak` 现为 29；`teach` 只存在项目站点
 - [ ] 回环：改一个 `fork` → `collect` → commit → 另一处 `sync` 可见
 - [ ] 引用：`mode: global` 不写项目目录；`mode: project` 拷进项目并记账；删源报 `broken-ref`
-- [ ] 覆盖层：`implement` 的 `/my-code-review` 由 override 渲染；故意改坏锚点 → `override-stale` 且只阻断该技能（渲染与阻断行为由测试覆盖；真实 `implement` 的覆盖层在迁移 runbook §2 第 ① 批后登记，§3.2 验收）
+- [x] 覆盖层：`implement` 的 `/my-code-review` 由 override 渲染；故意改坏锚点 → `override-stale` 且只阻断该技能（渲染与阻断行为由测试覆盖；真实 `implement` 的覆盖层在迁移 runbook §2 第 ① 批后登记，§3.2 验收）
 - [ ] 上游：`check` 不上网也能出结论（带 `checked_at`）；`sync` 离线不阻断；`upgrade --to v1.3.1` 写 `hold` 且 `status` 显示 `held`
-- [ ] 真调用：让 agent 实际跑一次 `teach` 与 `my-code-review`（验证加载，不只看文件在）（迁移 runbook §2 第 ② 批后、§3.2）
+- [x] 真调用：让 agent 实际跑一次 `teach` 与 `my-code-review`（迁移 runbook §6.7：无头会话各自报出 `## Teaching Workspace` 与 `## Process`）
 - [ ] 回滚演练：删投射目录 → `restore` → 技能可用；`prune --apply` 后能从 `trash/` 捞回（迁移 runbook §3.3）
 - [ ] `status.json` 能被看板直接读：`schema_version` 加全部枚举值都有实例
+
+> 2026-11-08 复核：上表已验四项（status、站点清单、覆盖层、真调用）。仍未验的是**真机**演练而非测试覆盖：回环 `collect`、
+> 删源后的 `broken-ref`、`upgrade --to` 回滚写 `hold`、`prune` 后从 `trash/` 捞回；`diverged` / `held` 等枚举值
+> 也还没有真机实例。没勾的别再当成「做完了」。
 
 ## 17. 已知未定
 
