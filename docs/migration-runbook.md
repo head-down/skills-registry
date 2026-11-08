@@ -447,5 +447,32 @@ pingpong 里那份与 fork 逐字相同是设计如此——隔离级别就是�
 测试 195 通过（新增 4 条：project_only 不铺全局、互斥声明失败、global 引用判失效、fork 目录名）。真机复核：
 `status` 29 clean + 1 overridden、warnings 0；全局站点 29 项且无 `teach`。
 
-**仍未定**：`active_forks` 是本机全局开关，一个 name 只能选一个变体——想让 pingpong 用定制版、mine 用上游版现在做不到。
-两条路都要改契约：`requires` 上按项目写变体，或把定制版落到 `projects/<p>/teach` 并让项目技能遮蔽同名引用。
+**已定（同日落地）**：项目定制件不参与变体选择，直接放 `projects/<p>/<name>`；`forks/` 只留给全局技能。
+
+
+### 6.9 teach 的归宿：项目自有技能（同日）
+
+定案：项目定制件不进 `forks/`，进 `projects/<项目>/`。`active_forks` 只服务全局技能——一个 name 只能选一个变体，
+拿它当「项目级开关」必然撞车（pingpong 要定制、mine 要上游，一个开关做不到）。
+
+落地：
+
+- `forks/teach@custom` → `projects/pingpong/teach`：五个正文文件逐字未动，`skill.json` 改为 `scope: project`，去掉 `targets` 与 `project_only`。
+- 新增 `d:/Learning/pingpong/.skills.json`（`requires: []`）。不能同时 `requires teach`——同名会按 §13 硬冲突。
+- pingpong 跑 `sync`：项目站点 `teach updated`，全局站点 29 项 `identical` 零写入；`status` 显示 `teach clean`、orphan 0。
+- `fork` 加守卫：`project_only` 的技能不带 `--project` 直接退出 1。原先 `buildSkillMeta` 会给全局变体写 `targets: [codebuddy-global]`，
+  正好与 `project_only` 互斥——不拦就会造出一份谁都投不出去、还会让读注册表直接报错的死资产。
+
+三种定制的归宿：
+
+| 改动性质 | 归宿 | 谁能拿到 | 代价 |
+|---|---|---|---|
+| 只对本项目成立 | `projects/<p>/<name>` | 只有这个项目 | 多项目共用要各存一份 |
+| 对所有项目都更好、且是薄 delta | `overrides/<name>/` | 所有用该技能的项目 | 受锚点约束，改不了结构 |
+| 对所有项目都更好、且是整份重写 | `forks/<name>@<variant>` + `active_forks` | 本机全局站点 | 要选变体，不再跟上游 |
+
+第三条只对全局技能成立；`project_only` 的技能只能走前两条。
+
+**缺口**：`collect` 目前只能回收到 fork / project，把「薄 delta」直接收成 override 还没有命令——
+通用型定制只能靠手写 `overrides/<name>/override.json`（`implement` 那份就是手写的）。这是下一步。
+

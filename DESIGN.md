@@ -262,6 +262,7 @@ registry **不登记消费者**：它不知道谁在用，也不需要知道。�
 | `local/` | 全局站点 | 本机独占，不提交、不投射到别处 |
 | `requires[].mode = project` | 项目站点 | 引用例外，见 §6 |
 
+- **项目定制走 `projects/<p>/`**：只对单个项目成立的改造用 `fork --project` 落成项目自有技能，注册表只负责投射与 `collect --project` 回收；多个项目各自定制天然共存。`forks/` 只留给需要 `active_forks` 选择的全局技能。
 - **`project_only` 不参与全局投射**：`targetsGlobal()` 对它恒 false；项目写 `mode: global` 引用它时判 `broken-ref` 并提示改 `mode: project`。变体选择（`active_forks`）只决定项目站点拿到哪份，不产生全局副本。
 - **一律拷贝，不用符号链接 / junction**：链接让哈希不稳定（drift 判定失真），Windows 上还需开发者模式或管理员，git 提交后跨机易碎。保留下来的技能一律是真实目录。
 - 哈希前统一 CRLF → LF。
