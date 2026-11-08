@@ -9,3 +9,6 @@ src/generated/
 
 # 本地状态
 .skills/
+
+# 本地草稿（票面、探查记录）
+.scratch/
