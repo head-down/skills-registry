@@ -1,5 +1,6 @@
 # 上游观测与升级（T05 定稿）
 
+- 技能目录定位：从取件树里先认扁平布局 `skills/<name>/SKILL.md`，没有再把 `skills/` 下的子目录当分类目录、下探一层认 `skills/<分类>/<name>/SKILL.md`（mattpocock/skills 的 v1.3.x 就是后者）。混合布局两者都收，同名时浅层优先。`check` 与 `upgrade` 共用同一份名字→目录表，改布局解析只改这一处。
 - 观测文件：`~/.codebuddy/.skills/upstream.json`，形状
   `{ schema_version: 1, packs: { <pack>: { checked_at, latest_ref, latest_commit, added[], removed[], changed_files } } }`。
   它只是观测值：不提交、不写意图，随时过期；status 只读它，永不联网。

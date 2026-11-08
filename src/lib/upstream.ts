@@ -222,12 +222,14 @@ export function observePack(input: ObserveInput): UpstreamObservation {
   let changed = 0;
   if (tree !== null) {
     const root = upstreamSkillRoot(tree, input.pack);
-    const names = upstreamSkillNames(root);
+    const dirs = upstreamSkillDirs(root);
+    const names = [...dirs.keys()].sort();
     added = names.filter((name) => !subset.includes(name)).sort();
-    removed = subset.filter((name) => !names.includes(name)).sort();
+    removed = subset.filter((name) => !dirs.has(name)).sort();
     for (const name of subset) {
-      if (!names.includes(name)) continue;
-      const source = hashDirectory(join(root, name));
+      const sourceDir = dirs.get(name);
+      if (sourceDir === undefined) continue;
+      const source = hashDirectory(sourceDir);
       const deployed = join(input.registryRoot, "vendor", input.pack, name);
       const current = isDirectory(deployed) ? hashDirectory(deployed) : {};
       // 只统计上游这一侧的文件：本地多出来的文件不是「上游变更」。
@@ -393,10 +395,39 @@ export function upstreamSkillRoot(cloneDir: string, pack: string): string {
   return cloneDir;
 }
 
+/**
+ * 上游技能目录表：技能名 → 绝对路径。
+ *
+ * 两种布局都要认：扁平 `skills/<name>/SKILL.md`，以及按分类的
+ * `skills/<分类>/<name>/SKILL.md`（mattpocock/skills 的 v1.3.x 就是后者）。
+ * 顶层有 SKILL.md 的目录算技能，没有的当分类目录、只再下探一层；
+ * 混合布局两者都收，同名时浅层优先，结果不依赖 readdir 的返回顺序。
+ */
+export function upstreamSkillDirs(root: string): Map<string, string> {
+  const dirs = new Map<string, string>();
+  if (!isDirectory(root)) return dirs;
+  const nested: string[] = [];
+  for (const name of subdirectoryNames(root)) {
+    if (existsSync(join(root, name, "SKILL.md"))) dirs.set(name, join(root, name));
+    else nested.push(name);
+  }
+  for (const category of nested) {
+    for (const name of subdirectoryNames(join(root, category))) {
+      if (dirs.has(name)) continue;
+      const dir = join(root, category, name);
+      if (existsSync(join(dir, "SKILL.md"))) dirs.set(name, dir);
+    }
+  }
+  return dirs;
+}
+
 export function upstreamSkillNames(root: string): string[] {
-  if (!isDirectory(root)) return [];
+  return [...upstreamSkillDirs(root).keys()].sort();
+}
+
+function subdirectoryNames(root: string): string[] {
   return readdirSync(root, { withFileTypes: true })
-    .filter((entry) => entry.isDirectory() && existsSync(join(root, entry.name, "SKILL.md")))
+    .filter((entry) => entry.isDirectory())
     .map((entry) => entry.name)
     .sort();
 }

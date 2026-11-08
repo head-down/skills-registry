@@ -14,7 +14,7 @@ import {
   parseVersion,
   readUpstream,
   runCheck,
-  upstreamSkillNames,
+  upstreamSkillDirs,
   upstreamSkillRoot,
 } from "./upstream.js";
 
@@ -148,7 +148,8 @@ function latestRefOf(input: PackUpgradeInput, typed: LockPack, timeoutMs: number
 
 interface ResolvedContent {
   files: Map<string, Buffer> | null;
-  dir: string | null;
+  /** 技能名 → 上游目录；从注记 tag 取件时为 null（内容已在 files 里）。 */
+  dirs: Map<string, string> | null;
   skill_names: string[];
   commit: string | null;
   repo_dir: string | null;
@@ -161,7 +162,7 @@ function resolveContent(input: PackUpgradeInput, ref: string, timeoutMs: number)
   if (tagged !== null) {
     return {
       files: tagged.files,
-      dir: null,
+      dirs: null,
       skill_names: tagged.skill_names,
       commit: tagged.commit,
       repo_dir: null,
@@ -172,10 +173,11 @@ function resolveContent(input: PackUpgradeInput, ref: string, timeoutMs: number)
   const cached = join(cache, ref.replace(/[^A-Za-z0-9._-]+/g, "_"));
   if (isDirectory(cached) && existsSync(cached)) {
     const root = upstreamSkillRoot(cached, input.pack);
+    const dirs = upstreamSkillDirs(root);
     return {
       files: null,
-      dir: root,
-      skill_names: upstreamSkillNames(root),
+      dirs,
+      skill_names: [...dirs.keys()].sort(),
       commit: gitHead(cached),
       repo_dir: isDirectory(join(cached, ".git")) ? cached : null,
     };
@@ -198,10 +200,11 @@ function resolveContent(input: PackUpgradeInput, ref: string, timeoutMs: number)
     throw new CliError(`拿不到 ${input.pack}@${ref}：中心仓、取件缓存与上游都没有`);
   }
   const root = upstreamSkillRoot(tree, input.pack);
+  const dirs = upstreamSkillDirs(root);
   return {
     files: null,
-    dir: root,
-    skill_names: upstreamSkillNames(root),
+    dirs,
+    skill_names: [...dirs.keys()].sort(),
     commit: gitHead(tree),
     repo_dir: isDirectory(join(tree, ".git")) ? tree : null,
   };
@@ -306,9 +309,9 @@ function copyIntoVendor(
   content: ResolvedContent,
 ): number {
   // 先校验全部来源，再动 vendor：任一技能在来源里缺失就整体拒绝，vendor 与 lock 一个字节都不变。
-  const dir = content.dir;
-  if (dir !== null) {
-    const missing = subset.filter((skill) => !isDirectory(join(dir, skill)));
+  const dirs = content.dirs;
+  if (dirs !== null) {
+    const missing = subset.filter((skill) => !dirs.has(skill));
     if (missing.length > 0) {
       throw new CliError(`上游 ${pack}@${content.commit ?? "?"} 里没有技能目录 ${missing.join("、")}`);
     }
@@ -331,8 +334,9 @@ function copyIntoVendor(
       changed += 1;
       continue;
     }
-    if (dir === null) continue;
-    cpSync(join(dir, skill), target, { recursive: true });
+    const source = dirs?.get(skill);
+    if (source === undefined) continue;
+    cpSync(source, target, { recursive: true });
     changed += 1;
   }
   return changed;
