@@ -1,5 +1,7 @@
 #!/usr/bin/env node
 import { COMMANDS } from "./commands/index.js";
+import type { Command } from "./commands/types.js";
+import { describeFlags, type FlagSpec } from "./lib/args.js";
 import { CliError, EXIT_FAILURE, EXIT_OK, EXIT_USAGE, UsageError } from "./lib/errors.js";
 import { stringifyJson } from "./lib/json.js";
 import { buildInfo, versionLine } from "./version.js";
@@ -16,8 +18,43 @@ ${COMMANDS.map((command) => `  ${command.name.padEnd(12)}${command.summary}`).jo
   -V, --version  打印构建号与构建时间
       --json     机器可读输出（stdout 只含 JSON）
 
+单个命令的选项：skills <命令> --help
+
 退出码：0 成功或用户主动中止；1 失败或阻断；2 用法错误。
 `;
+
+/** 单个命令的帮助：用法、说明、选项。选项全部取自命令的 flags 规格。 */
+function commandHelp(command: Command): string {
+  const lines = [
+    `skills ${command.name} [选项]`,
+    `  ${command.summary}`,
+    "",
+    "选项：",
+    ...describeFlags(command.flags).map((line) => `  ${line}`),
+    "  -h, --help    显示本命令帮助",
+  ];
+  return `${lines.join("\n")}\n`;
+}
+
+/**
+ * `-h` / `--help` 出现在任何位置都算要帮助，除非它是某个取值选项的值
+ * （`--reason --help` 里的 --help 是理由文本）。
+ */
+function wantsHelp(argv: readonly string[], spec: FlagSpec): boolean {
+  const aliases = spec.aliases ?? {};
+  const strings = new Set(spec.strings ?? []);
+  for (let index = 0; index < argv.length; index += 1) {
+    const token = argv[index];
+    if (token === undefined) break;
+    if (token === "-h" || token === "--help") return true;
+    if (!token.startsWith("-") || token === "-") continue;
+    const bare = token.startsWith("--") ? token.slice(2) : token.slice(1);
+    const separator = bare.indexOf("=");
+    const rawName = separator === -1 ? bare : bare.slice(0, separator);
+    if (strings.has(aliases[rawName] ?? rawName)) index += 1;
+  }
+  return false;
+}
 
 interface GlobalFlags {
   help: boolean;
@@ -72,7 +109,19 @@ async function main(argv: string[]): Promise<number> {
     return EXIT_USAGE;
   }
 
-  return await command.run({ argv: rest.slice(1), json: flags.json });
+  const commandArgv = rest.slice(1);
+  if (wantsHelp(commandArgv, command.flags)) {
+    process.stdout.write(commandHelp(command));
+    return EXIT_OK;
+  }
+
+  try {
+    return await command.run({ argv: commandArgv, json: flags.json });
+  } catch (error) {
+    if (!(error instanceof UsageError)) throw error;
+    process.stderr.write(`skills: ${error.message}\n\n${commandHelp(command)}`);
+    return error.exitCode;
+  }
 }
 
 main(process.argv.slice(2))

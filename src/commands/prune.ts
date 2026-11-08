@@ -1,7 +1,7 @@
 import { join } from "node:path";
 import { createInterface } from "node:readline/promises";
 import type { Command } from "./types.js";
-import { parseFlags } from "../lib/args.js";
+import { parseFlags, type FlagSpec } from "../lib/args.js";
 import { EXIT_FAILURE, EXIT_OK, UsageError } from "../lib/errors.js";
 import { homeDir } from "../lib/home.js";
 import { stringifyJson } from "../lib/json.js";
@@ -20,13 +20,16 @@ interface PruneDocument {
   removed: string[];
 }
 
+const FLAGS: FlagSpec = {
+  booleans: ["apply", "purge", "yes", "json"],
+};
+
 export const command: Command = {
   name: "prune",
   summary: "列出并处置站点上不该存在的技能（默认只列清单）",
+  flags: FLAGS,
   async run({ argv, json }) {
-    const { flags, positionals } = parseFlags(argv, {
-      booleans: ["apply", "purge", "yes", "json"],
-    });
+    const { flags, positionals } = parseFlags(argv, FLAGS);
     if (positionals.length > 0) {
       throw new UsageError(`prune 不接受位置参数：${positionals.join(" ")}`);
     }

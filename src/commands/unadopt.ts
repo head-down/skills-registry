@@ -1,19 +1,22 @@
 import { readSync } from "node:fs";
-import { parseFlags } from "../lib/args.js";
+import { parseFlags, type FlagSpec } from "../lib/args.js";
 import { EXIT_OK, UsageError } from "../lib/errors.js";
 import { homeDir } from "../lib/home.js";
 import { stringifyJson } from "../lib/json.js";
 import { runUnadopt, type Confirmation } from "../lib/unadopt.js";
 import type { Command } from "./types.js";
 
+const FLAGS: FlagSpec = {
+  booleans: ["yes", "no-restore", "json"],
+  strings: ["why"],
+};
+
 export const command: Command = {
   name: "unadopt",
   summary: "撤销一次采纳：还原项目副本、删部署与中心仓目录，一个 commit",
+  flags: FLAGS,
   run({ argv, json }) {
-    const { flags, positionals } = parseFlags(argv, {
-      booleans: ["yes", "no-restore", "json"],
-      strings: ["why"],
-    });
+    const { flags, positionals } = parseFlags(argv, FLAGS);
     const [name] = positionals;
     if (name === undefined || positionals.length !== 1) {
       throw new UsageError("unadopt 需要且只需要一个技能名：unadopt <name> [--yes] [--no-restore]");

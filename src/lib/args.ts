@@ -65,3 +65,27 @@ export function parseFlags(argv: readonly string[], spec: FlagSpec = {}): Parsed
 
   return { flags, positionals };
 }
+
+/**
+ * 把选项规格渲染成帮助行：布尔只有名字，取值选项带 `<值>`，别名写在规范名前面。
+ * 命令帮助与「未知选项」的用法提示都从这里取，避免再手写一份选项清单。
+ */
+export function describeFlags(spec: FlagSpec): string[] {
+  const shorts = new Map<string, string[]>();
+  for (const [short, canonical] of Object.entries(spec.aliases ?? {})) {
+    const list = shorts.get(canonical) ?? [];
+    list.push(short.length === 1 ? `-${short}` : `--${short}`);
+    shorts.set(canonical, list);
+  }
+
+  const render = (name: string, takesValue: boolean): string => {
+    const alias = (shorts.get(name) ?? []).map((short) => `${short},`);
+    const head = [...alias, `--${name}`].join(" ");
+    return takesValue ? `${head} <值>` : head;
+  };
+
+  return [
+    ...(spec.booleans ?? []).map((name) => render(name, false)),
+    ...(spec.strings ?? []).map((name) => render(name, true)),
+  ];
+}

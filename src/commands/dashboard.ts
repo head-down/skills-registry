@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { parseFlags } from "../lib/args.js";
+import { parseFlags, type FlagSpec } from "../lib/args.js";
 import { CliError, EXIT_OK, UsageError } from "../lib/errors.js";
 import { homeDir } from "../lib/home.js";
 import { readJsonFile } from "../lib/json.js";
@@ -91,11 +91,14 @@ interface WarningRow {
   message: string;
 }
 
+const FLAGS: FlagSpec = { booleans: ["json"], strings: ["out"], aliases: { o: "out" } };
+
 export const command: Command = {
   name: "dashboard",
   summary: "由 status.json 生成自包含静态看板",
+  flags: FLAGS,
   run({ argv, json }) {
-    const { flags } = parseFlags(argv, { booleans: ["json"], strings: ["out"], aliases: { o: "out" } });
+    const { flags } = parseFlags(argv, FLAGS);
     const output = flags.out;
     if (typeof output !== "string" || output.length === 0) {
       throw new UsageError("dashboard 需要 -o <path> 指定输出文件");

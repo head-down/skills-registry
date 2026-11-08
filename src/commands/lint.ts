@@ -1,17 +1,20 @@
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import type { Command } from "./types.js";
-import { parseFlags } from "../lib/args.js";
+import { parseFlags, type FlagSpec } from "../lib/args.js";
 import { CliError, EXIT_FAILURE, EXIT_OK, UsageError } from "../lib/errors.js";
 import { stringifyJson } from "../lib/json.js";
 import { formatViolation, lintSkillDirectory } from "../lib/lint.js";
 import { isDirectory } from "../lib/sites.js";
 
+const FLAGS: FlagSpec = { booleans: ["json"] };
+
 export const command: Command = {
   name: "lint",
   summary: "对技能目录跑机械检查（六类硬错，无跳过开关）",
+  flags: FLAGS,
   run({ argv, json }) {
-    const { flags, positionals } = parseFlags(argv, { booleans: ["json"] });
+    const { flags, positionals } = parseFlags(argv, FLAGS);
     const target = positionals[0];
     if (target === undefined) {
       throw new UsageError("lint 需要一个技能目录路径：skills lint <path>");

@@ -1,18 +1,21 @@
 import type { Command } from "./types.js";
-import { parseFlags } from "../lib/args.js";
+import { parseFlags, type FlagSpec } from "../lib/args.js";
 import { EXIT_OK, UsageError } from "../lib/errors.js";
 import { runCollect } from "../lib/collect.js";
 import { homeDir } from "../lib/home.js";
 import { stringifyJson } from "../lib/json.js";
 
+const FLAGS: FlagSpec = {
+  booleans: ["project", "json", "dry-run", "replace"],
+  strings: ["to", "reason"],
+};
+
 export const command: Command = {
   name: "collect",
   summary: "把部署目录的改动收回中心仓（fork / project，或收成覆盖层）",
+  flags: FLAGS,
   run({ argv, json }) {
-    const { flags, positionals } = parseFlags(argv, {
-      booleans: ["project", "json", "dry-run", "replace"],
-      strings: ["to", "reason"],
-    });
+    const { flags, positionals } = parseFlags(argv, FLAGS);
     if (positionals.length > 1) {
       throw new UsageError(`collect 最多接受一个技能名：${positionals.join(" ")}`);
     }

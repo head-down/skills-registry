@@ -1,15 +1,18 @@
 import type { Command } from "./types.js";
-import { parseFlags } from "../lib/args.js";
+import { parseFlags, type FlagSpec } from "../lib/args.js";
 import { EXIT_FAILURE, EXIT_OK, UsageError } from "../lib/errors.js";
 import { homeDir } from "../lib/home.js";
 import { stringifyJson } from "../lib/json.js";
 import { runCheck } from "../lib/upstream.js";
 
+const FLAGS: FlagSpec = { booleans: ["offline", "json"] };
+
 export const command: Command = {
   name: "check",
   summary: "手动检查上游是否有更新（只问不改，失败即查不到）",
+  flags: FLAGS,
   run({ argv, json }) {
-    const { flags, positionals } = parseFlags(argv, { booleans: ["offline", "json"] });
+    const { flags, positionals } = parseFlags(argv, FLAGS);
     if (positionals.length > 0) {
       throw new UsageError(`check 不接受位置参数：${positionals.join(" ")}`);
     }

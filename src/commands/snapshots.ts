@@ -1,5 +1,5 @@
 import type { Command } from "./types.js";
-import { parseFlags } from "../lib/args.js";
+import { parseFlags, type FlagSpec } from "../lib/args.js";
 import { EXIT_OK, UsageError } from "../lib/errors.js";
 import { homeDir } from "../lib/home.js";
 import { stringifyJson } from "../lib/json.js";
@@ -10,14 +10,17 @@ import {
   type SnapshotListDocument,
 } from "../lib/restore.js";
 
+const FLAGS: FlagSpec = {
+  strings: ["keep"],
+  booleans: ["json"],
+};
+
 export const command: Command = {
   name: "snapshots",
   summary: "列举或回收站点快照（list / gc --keep <n>）",
+  flags: FLAGS,
   run({ argv, json }) {
-    const { flags, positionals } = parseFlags(argv, {
-      strings: ["keep"],
-      booleans: ["json"],
-    });
+    const { flags, positionals } = parseFlags(argv, FLAGS);
     const [sub, ...rest] = positionals;
     if (sub === undefined) throw new UsageError("snapshots 需要子命令：list 或 gc");
     if (rest.length > 0) throw new UsageError(`snapshots ${sub} 不接受位置参数：${rest.join(" ")}`);

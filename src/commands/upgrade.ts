@@ -1,5 +1,5 @@
 import type { Command } from "./types.js";
-import { parseFlags } from "../lib/args.js";
+import { parseFlags, type FlagSpec } from "../lib/args.js";
 import { CliError, EXIT_FAILURE, EXIT_OK, UsageError } from "../lib/errors.js";
 import { runSync } from "../lib/deploy.js";
 import { requireCleanRegistry } from "../lib/git.js";
@@ -8,14 +8,17 @@ import { stringifyJson } from "../lib/json.js";
 import { applyPackVersion } from "../lib/pack-upgrade.js";
 import { expandPath, loadConfig } from "../lib/sites.js";
 
+const FLAGS: FlagSpec = {
+  booleans: ["json"],
+  strings: ["to"],
+};
+
 export const command: Command = {
   name: "upgrade",
   summary: "升级或回滚上游到指定 ref（一次一个 commit，回滚自动写 hold）",
+  flags: FLAGS,
   run({ argv, json }) {
-    const { flags, positionals } = parseFlags(argv, {
-      booleans: ["json"],
-      strings: ["to"],
-    });
+    const { flags, positionals } = parseFlags(argv, FLAGS);
     const pack = positionals[0];
     if (pack === undefined) throw new UsageError("upgrade 需要一个包名：skills upgrade <pack> [--to <ref>]");
     if (positionals.length > 1) throw new UsageError(`upgrade 只接受一个包名：${positionals.join(" ")}`);
