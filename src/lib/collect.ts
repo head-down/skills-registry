@@ -1,9 +1,17 @@
 import { cpSync, existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
+import { deriveEdits, readTree, registryRelative } from "./derive-edits.js";
 import { CliError } from "./errors.js";
 import { requireCleanRegistry, runGit, shortHeadSha } from "./git.js";
+import { writeJsonFile } from "./json.js";
 import { diffHashes, hashDirectory } from "./hash.js";
 import { readProjectManifest, readState, writeStateFile, type StateSkill } from "./local-files.js";
+import {
+  assertOverrideScopes,
+  readOverrides,
+  renderOverride,
+  type OverrideRecord,
+} from "./override.js";
 import { readRegistry, type RegistryIndex, type RegistrySkill } from "./registry.js";
 import { resolveRegistryRoot, skipGit } from "./registry-root.js";
 import {
@@ -22,6 +30,14 @@ export interface CollectOptions {
   project: boolean;
   /** 指定技能名；缺省收回所有有改动的 fork / project 技能。 */
   name?: string;
+  /** --to override：把引用技能的本地改动表达成覆盖层（只改文本、不增删文件）。 */
+  to?: "override";
+  /** 覆盖层的 reason，必填：它是一次对所有项目生效的发布。 */
+  reason?: string;
+  /** 已有覆盖层时显式允许重写。 */
+  replace?: boolean;
+  /** 只推导并打印编辑，不写盘、不提交。 */
+  dryRun?: boolean;
 }
 
 export interface CollectRun {
@@ -67,6 +83,16 @@ export function runCollect(options: CollectOptions): CollectRun {
       human: `${site.label}还没有部署记录，没有可收回的改动`,
       doc: { schema_version: 1, site: site.id, ok: true, collected: [], skipped: [] },
     };
+  }
+
+  if (options.to === "override") {
+    return collectAsOverride({
+      registryRoot,
+      site,
+      state,
+      index,
+      options,
+    });
   }
 
   const collected: Collected[] = [];
@@ -211,10 +237,10 @@ function isProjectOwned(entry: StateSkill): boolean {
 function referenceMessage(index: RegistryIndex, name: string, projectMode: boolean): string {
   const any = index.skills.find((skill) => skill.name === name);
   if (projectMode) {
-    return `引用只读，改请 fork：${name} 不是项目自有技能，collect --project 只收回 projects/<项目>/ 下的技能`;
+    return `引用只读：${name} 不是项目自有技能。收成覆盖层用 collect --to override --reason <理由> --project；改成本项目自有用 fork --project`;
   }
   if (any === undefined || any.scope === "public" || any.scope === "vendor") {
-    return `引用只读，改请 fork：${name} 来自只读来源，collect 只收回 fork / project；要保留改动请先 fork --as <variant>`;
+    return `引用只读：${name} 来自只读来源。收成覆盖层用 collect --to override --reason <理由>；整份自有请 fork --as <variant>`;
   }
   if (any.scope === "local") {
     return `collect 只对 fork / project 生效：${name} 是 local（本机私有），直接在 local/ 里改`;
@@ -240,4 +266,179 @@ function humanSummary(site: Site, collected: readonly Collected[], skipped: read
     lines.push(`  ${entry.name.padEnd(20)}${entry.target}  commit ${entry.commit ?? "unknown"}`);
   }
   return lines.join("\n");
+}
+
+/**
+ * 把引用技能的本地改动收成覆盖层。
+ *
+ * 走这条路意味着「这份改动对所有项目都成立」：覆盖层在 sync 时渲染给每个站点。
+ * 项目专属的改动不该走这里，用 fork --project；改动超出锚点表达力时明确拒绝，不降级。
+ */
+function collectAsOverride(input: {
+  registryRoot: string;
+  site: Site;
+  state: NonNullable<ReturnType<typeof readState>>;
+  index: RegistryIndex;
+  options: CollectOptions;
+}): CollectRun {
+  const { registryRoot, site, state, index, options } = input;
+  const name = options.name;
+  if (name === undefined) {
+    throw new CliError("collect --to override 需要技能名：skills collect <name> --to override --reason <理由>");
+  }
+  const reason = options.reason?.trim() ?? "";
+  if (reason.length === 0) {
+    throw new CliError("collect --to override 需要 --reason：覆盖层会对所有项目生效，理由必须落盘");
+  }
+
+  const skill = index.byName.get(name);
+  if (skill === undefined) throw new CliError(`中心仓里没有 ${name}：先确认技能名，或从远端取件`);
+  if (skill.scope !== "public" && skill.scope !== "vendor") {
+    throw new CliError(`${name} 是 ${skill.scope} 技能：覆盖层只对 public / vendor 生效，自有技能直接 collect`);
+  }
+
+  const entry = state.skills[name];
+  if (entry === undefined) throw new CliError(`没有 ${name} 的部署记录：先 sync 让部署目录与中心仓一致`);
+  const deployDir = entry.path ?? join(site.deploy_dir, name);
+  if (!isDirectory(deployDir)) throw new CliError(`部署目录不存在：${deployDir}`);
+
+  const actual = hashDirectory(deployDir);
+  const recorded = entry.rendered_sha256 ?? entry.source_sha256 ?? {};
+  if (diffHashes(recorded, actual).length === 0) {
+    return {
+      warnings: [],
+      human: `${site.label}${name} 没有可收的改动`,
+      doc: { schema_version: 1, site: site.id, ok: true, mode: "override", collected: [], skipped: [name] },
+    };
+  }
+
+  const overrides = readOverrides(registryRoot);
+  const existing = overrides.get(name);
+  if (existing !== undefined && options.replace !== true) {
+    throw new CliError(`已有覆盖层 ${existing.path}：确认按当前部署内容重写，请加 --replace`);
+  }
+
+  const derived = deriveEdits(readTree(skill.dir), readTree(deployDir));
+  if (!derived.ok) {
+    throw new CliError([
+      `无法把 ${name} 的改动表达成覆盖层：`,
+      ...derived.diagnostics.map((line) => `  ${line}`),
+      "项目专属的改动改用 fork --project；不再跟上游就起一个新名字的技能。",
+    ].join("\n"));
+  }
+
+  const record: OverrideRecord = {
+    path: `overrides/${name}/override.json`,
+    for: registryRelative(registryRoot, skill.dir),
+    reason,
+    only_on: existing?.only_on ?? [],
+    edits: derived.edits,
+  };
+  assertOverrideScopes(new Map([...overrides, [name, record]]), index);
+  verifyRendered(skill, record, deployDir, name);
+
+  if (options.dryRun === true) {
+    return {
+      warnings: [],
+      human: previewOverride(site, name, record),
+      doc: {
+        schema_version: 1,
+        site: site.id,
+        ok: true,
+        mode: "override",
+        dry_run: true,
+        collected: [],
+        override: { name, target: record.path, edits: record.edits },
+      },
+    };
+  }
+
+  writeJsonFile(join(registryRoot, "overrides", name, "override.json"), {
+    for: record.for,
+    reason: record.reason,
+    only_on: record.only_on,
+    edits: record.edits,
+  });
+  runGit(["add", "-A"], registryRoot);
+  const commit = runGit(
+    ["-c", "commit.gpgsign=false", "commit", "-q", "-m", `collect: ${name} (override)`],
+    registryRoot,
+  );
+  if (commit.status !== 0) {
+    throw new CliError(
+      `${record.path} 已写盘但未提交：${(commit.stderr || commit.stdout).trim()}。修好后重跑 collect --to override 幂等。`,
+    );
+  }
+  const sha = shortHeadSha(registryRoot);
+
+  writeStateFile(site.meta_dir, {
+    schema_version: state.schema_version ?? 1,
+    site: state.site ?? site.id,
+    last_clean_sync: state.last_clean_sync ?? null,
+    skills: {
+      ...state.skills,
+      [name]: {
+        ...entry,
+        source_sha256: hashDirectory(skill.dir),
+        rendered_sha256: actual,
+        resolved_commit: sha,
+      },
+    },
+  });
+
+  return {
+    warnings: [],
+    human: [
+      `${site.label}把 ${name} 的 ${record.edits.length} 处改动收成覆盖层 ${record.path}  commit ${sha}`,
+      "下次 sync 对所有站点生效；项目专属改动请走 fork --project。",
+    ].join("\n"),
+    doc: {
+      schema_version: 1,
+      site: site.id,
+      ok: true,
+      mode: "override",
+      collected: [{ name, target: record.path, edits: record.edits.length, commit: sha }],
+      skipped: [],
+    },
+  };
+}
+
+/** 覆盖层的最终校验：按记录回放一遍，必须与部署目录逐字节相同。 */
+function verifyRendered(
+  skill: RegistrySkill,
+  record: OverrideRecord,
+  deployDir: string,
+  name: string,
+): void {
+  const render = renderOverride(skill, record);
+  if (!render.ok) {
+    throw new CliError(`${name} 的覆盖层回放失败（这是缺陷，请报告）：${record.path}`);
+  }
+  const deployed = readTree(deployDir);
+  for (const [file, bytes] of render.files) {
+    const actual = deployed.get(file);
+    if (actual === undefined || !actual.equals(bytes)) {
+      throw new CliError(`${name} 的覆盖层回放后 ${file} 与部署内容不一致，拒绝写入`);
+    }
+  }
+  if (deployed.size !== render.files.size) {
+    throw new CliError(`${name} 的覆盖层回放后文件数量不一致，拒绝写入`);
+  }
+}
+
+function previewOverride(site: Site, name: string, record: OverrideRecord): string {
+  const lines = [
+    `${site.label}${name} 可收成覆盖层：${record.edits.length} 处编辑（--dry-run，未写盘）`,
+    `  目标：${record.path}`,
+  ];
+  for (const edit of record.edits) {
+    const find = edit.find.replace(/\r?\n/gu, "⏎");
+    const replace = edit.replace.replace(/\r?\n/gu, "⏎");
+    lines.push(`  ${edit.file}: ${clip(find, 60)} → ${clip(replace, 60)}`);
+  }
+  return lines.join("\n");
+}
+
+function clip(text: string, limit: number): string {
+  return text.length <= limit ? text : `${text.slice(0, limit)}…`;
 }

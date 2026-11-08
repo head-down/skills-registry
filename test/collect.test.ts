@@ -125,14 +125,14 @@ test("collect 对引用技能报错（退出 1），不写 registry、不动部�
   const named = world.run(["collect", "demo"]);
 
   assert.equal(named.code, 1);
-  assert.match(named.stderr, /引用只读，改请 fork/);
+  assert.match(named.stderr, /引用只读.*collect --to override/u);
   assert.doesNotMatch(registryText(world, "vendor/acme/demo/SKILL.md"), /我顺手改了引用/);
   assert.equal(commitCount(world), before);
   assert.equal(readFileSync(deployedFile, "utf8"), edited);
 
   const bare = world.run(["collect"]);
   assert.equal(bare.code, 1);
-  assert.match(bare.stderr, /引用只读，改请 fork/);
+  assert.match(bare.stderr, /引用只读.*collect --to override/u);
   assert.equal(commitCount(world), before);
 });
 
@@ -244,7 +244,7 @@ for (const origin of REFERENCE_ORIGINS) {
     const result = world.run(["collect", "--project"], { cwd: world.project });
 
     assert.equal(result.code, 1);
-    assert.match(result.stderr, /引用只读，改请 fork/);
+    assert.match(result.stderr, /引用只读.*collect --to override/u);
     assert.equal(commitCount(world), before);
     assert.doesNotMatch(registryText(world, "vendor/acme/demo/SKILL.md"), /引用被顺手改了/);
     assert.equal(readFileSync(join(deployDir, "SKILL.md"), "utf8"), edited);
@@ -269,7 +269,7 @@ test("collect --project 不收回 target 不是 project: 前缀的记录", (t) =
   const result = world.run(["collect", "--project"], { cwd: world.project });
 
   assert.equal(result.code, 1);
-  assert.match(result.stderr, /引用只读，改请 fork/);
+  assert.match(result.stderr, /引用只读.*collect --to override/u);
   assert.equal(commitCount(world), before);
 });
 

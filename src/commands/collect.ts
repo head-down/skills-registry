@@ -7,13 +7,26 @@ import { stringifyJson } from "../lib/json.js";
 
 export const command: Command = {
   name: "collect",
-  summary: "把部署目录的改动收回中心仓（只对 fork / project 生效）",
+  summary: "把部署目录的改动收回中心仓（fork / project，或收成覆盖层）",
   run({ argv, json }) {
     const { flags, positionals } = parseFlags(argv, {
-      booleans: ["project", "json"],
+      booleans: ["project", "json", "dry-run", "replace"],
+      strings: ["to", "reason"],
     });
     if (positionals.length > 1) {
       throw new UsageError(`collect 最多接受一个技能名：${positionals.join(" ")}`);
+    }
+
+    const to = flags.to;
+    if (to !== undefined && to !== "override") {
+      throw new UsageError(`--to 只接受 override（当前：${String(to)}）`);
+    }
+    const reason = typeof flags.reason === "string" ? flags.reason : undefined;
+    if (to !== "override" && (reason !== undefined || flags["dry-run"] === true || flags.replace === true)) {
+      throw new UsageError("--reason / --dry-run / --replace 只和 --to override 一起用");
+    }
+    if (to === "override" && positionals.length === 0) {
+      throw new UsageError("collect --to override 需要技能名：skills collect <name> --to override --reason <理由>");
     }
 
     const run = runCollect({
@@ -21,6 +34,10 @@ export const command: Command = {
       cwd: process.cwd(),
       project: flags.project === true,
       name: positionals[0],
+      to: to === "override" ? "override" : undefined,
+      reason,
+      replace: flags.replace === true,
+      dryRun: flags["dry-run"] === true,
     });
 
     for (const line of run.warnings) process.stderr.write(`${line}\n`);
