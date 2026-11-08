@@ -107,7 +107,9 @@ export function applyPackVersion(input: PackUpgradeInput): PackUpgradeResult {
 
   const next: Record<string, unknown> = { ...entry, resolved_ref: targetRef };
   next.version = versionOf(targetRef) ?? entry.version;
-  if (resolved.commit !== null) next.resolved_commit = resolved.commit;
+  // 来源没有提交号（取件缓存被摊平、没有 .git）时写 null，不能留着上一个版本的 commit：
+  // 那个值会让下一次 upgrade 把「同一个 commit」误判成 noop，卡在旧版本上。
+  next.resolved_commit = resolved.commit;
   next.content_hash = contentHash(join(input.registryRoot, "vendor", input.pack));
   if (hold === undefined) delete next.hold;
   else next.hold = { ref: hold.ref, since: hold.since };

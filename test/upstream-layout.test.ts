@@ -128,3 +128,31 @@ test("同名技能同时出现在顶层与分类目录时，浅层那份生效�
   assert.deepEqual(pack.removed, []);
   assert.equal(pack.changed_files, 0, "浅层那份没变，就不该报上游变更");
 });
+
+test("来源没有提交号时 lock 写 null，下一次 upgrade 不会被误判成 noop", (t) => {
+  const world = createWorld();
+  t.after(() => world.dispose());
+  pinnedWorld(world);
+
+  // 先把中心仓推到 v1.1.0，再制造一份摊平的 v1.0.0 取件缓存（没有 .git，拿不到提交号）。
+  const upFirst = world.run(["upgrade", "demo", "--to", "v1.1.0"]);
+  assert.equal(upFirst.code, 0, upFirst.stderr);
+  const flat = join(world.home, ".codebuddy", ".skills-cache", "demo", "v1.0.0", "skills", "demo");
+  mkdirSync(flat, { recursive: true });
+  writeFileSync(join(flat, "SKILL.md"), V1);
+
+  const down = world.run(["upgrade", "demo", "--to", "v1.0.0"]);
+  assert.equal(down.code, 0, down.stderr);
+
+  const lock = JSON.parse(readFileSync(join(world.registry, "lock.json"), "utf8")) as {
+    packs: Record<string, Record<string, unknown>>;
+  };
+  assert.equal(lock.packs.demo?.resolved_ref, "v1.0.0");
+  assert.equal(lock.packs.demo?.resolved_commit, null, "拿不到提交号就写 null，不能留着 v1.1.0 的");
+
+  const up = world.run(["upgrade", "demo", "--to", "v1.1.0"]);
+  assert.equal(up.code, 0, up.stderr);
+  assert.doesNotMatch(up.stdout + up.stderr, /无需升级/, "回滚之后升回来不能被当成 noop");
+  assert.match(readFileSync(join(world.registry, "vendor", "demo", "demo", "SKILL.md"), "utf8"), /第二版/);
+});
+
