@@ -355,3 +355,41 @@ grep -c "改坏" "$DRILL/site/implement/SKILL.md"   # 期望 0
 - 本机只有 `mine/.codebuddy/skills` 有 34 个僵尸副本；`huawei-health-bridge` / `flowable-plus` / `jw-zhyg-api`
   本机不存在，按「另一台机器」处理，discover 跳过、不报错。
 - 首次真实写入只允许落在 registry 管理的技能目录；`orphan` 一个不动（第 ③ 批是唯一例外，且必须先 dry-run 逐名核对）。
+
+## 6. 迁移实录（2026-11-08）
+
+真机执行完毕后回填。手册正文保持原样，分歧记在这里，下次照这份改。
+
+### 6.1 与手册不符的五处
+
+1. **规模**：全局站点 39 项 = 31 个真实目录 + 8 个符号链接，不是 39 个目录。`status` 用 `Dirent.isDirectory()` 扫描（`src/lib/status.ts:608`），符号链接一律不算，所以闸门 1 只能看到 31 条 orphan。这 8 个链接（`git-commit`、`github-issues`、`ponytail`×6）全在删除清单里，第③批按名单 `rm` 手删。
+2. **项目清单**：`mine/.skills.json` 当时不存在，`findProjectRoot` 直接返回 null，项目站点一条都扫不到。修法是建一份 `requires: []` 的空清单，第④批才有得跑。
+3. **站点版本**：站点实际是 v1.3.1（手册假设已是 v1.3.2）。用 `git clone --depth 1 --branch v1.3.1` 比对过：26 个技能里 25 个与 v1.3.1 逐字节一致，唯一例外是 `implement/SKILL.md` 的本地定制。因此 15 处 `updated` 全部归因于上游 v1.3.1→v1.3.2，闸门 2 的判据改成「差异逐项归因清楚 + 0 blocked」，不再要求全 identical。
+4. **覆盖层锚点**：v1.3.2 把 implement 那句改成了 `Once done, call the Skill tool with "code-review" to review the work.`，旧锚点 `Once done, use /code-review...` 在 v1.3.2 里不存在，照抄会整体失配。新锚点实测命中 1 次。
+5. **prune 不处置 shadowed**：`src/lib/prune.ts:53` 按 `anomaly.site === site.id` 过滤，而 shadowed 条目记在 `site: "global"`，项目内跑被过滤、项目外跑压根不产生。第④批只能 prune 14 项 orphan，剩下的 19 个遮蔽副本手工删。缺陷单见 `.scratch/issue-13-shadowed-prune.md`。
+
+### 6.2 实际执行顺序
+
+| 批次 | 实际动作 | 结果 |
+|---|---|---|
+| ① | vendor 27 项（26 + teach，teach `targets: []`）+ lock v1.3.2 + implement 覆盖层，一次 commit + tag `vendor/matt-pocock@v1.3.2` | 26 个 updated，0 blocked |
+| ② | `public/my-code-review`、`public/drill` | 2 个 updated，commit `feat(public)` |
+| ③ | `prune --apply` 3 项 + 手删 8 个符号链接 + 归档两份旧清单 + 删 `~/.agents/skills` | 全局 39 → 28 |
+| ④ | `prune --apply` 14 项 + 手删 19 个遮蔽副本 | 项目只剩 `teach` |
+
+### 6.3 teach 的归宿
+
+teach 不属于删除清单，也不该铺全局：它把课程工作区（`MISSION.md`、`lessons/`、`learning-records/`）建在当前目录，装全局会把所有课程堆到一处。落法是 vendor 原件 `targets: []` + 项目 `requires: [{ name: "teach", mode: "project" }]`，由 sync 投到项目站点。v1.3.2 的 teach 已写明「workspace 路径从 /teach 被执行的目录解析」，与这条策略一致。
+
+### 6.4 验收结果
+
+```
+summary: clean 28, overridden 1, orphans 0, drifted 0, missing 0
+全局站点 28 项（27 clean + implement overridden）｜项目站点 1 项（teach clean）
+```
+
+- `implement` 报 `overridden`，站点正文 `SKILL.md:15` 是 `my-code-review`，覆盖层链路通。
+- 快照与回收区：全局 `prune-20261108T025511Z`（3 项）、项目 `prune-20261108T025607Z`（34 个目录整树）、`deploy-teach-20261108T025301Z`。
+- 逃生舱 `~/.codebuddy/skills.bak-20261108`（39 项）与 `~/.agents/skills.bak-20261108`（28 项）保留，至少跑过一次完整 `sync` + 一次 `upgrade` 后再删。
+- 未做：`skills check` 联网观测、`upgrade --to` 回滚演练、`dashboard` 出图、让 agent 真调一次 `teach` 与 `my-code-review`。
+
