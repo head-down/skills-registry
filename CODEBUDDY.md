@@ -1,3 +1,10 @@
+## 本地命令
+
+- 构建：`npm run build` → `dist/`，同时按 `docs/contracts/commands.md` 重新生成命令表；产物入库后不许手改。
+- 全量测试：`npm test`（先 `pretest` 构建再跑 `.test-dist`，约两百条）。
+- 只跑一条：`npm run pretest && node --test .test-dist/test/<name>.test.js`。定位失败用例别先跑全量。
+- 改完 `public/` 里的技能记得 `node dist/cli.js sync`，否则站点会显示 drifted。
+
 ## Agent skills
 
 ### Issue tracker

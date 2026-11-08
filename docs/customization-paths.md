@@ -97,9 +97,6 @@ skills fork <技能> --as <变体>
 
 ## 状态词对照
 
-| `status` | 意思 | 下一步 |
-|---|---|---|
-| `drifted` | 部署副本被改过（引用技能） | `collect --to override` 或 `restore` 丢弃 |
-| `overridden` | 覆盖层套用成功且与部署一致 | 无事 |
-| `override-stale` | 锚点找不到了（上游改过那一段） | 改 `find` 重锚；或转 Fork |
-| `baseline-behind` | fork 的基线落后上游，只提示 | 想跟上游就升格回引用 + override |
+状态词与出口的完整表在 `docs/contracts/status.md`，这里不重复。本节只回答一件事：改动该用哪种形态。
+
+`baseline-behind` 只提示、不改；想重新跟上游，就把 fork 升格回引用再套覆盖层。

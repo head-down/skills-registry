@@ -13,3 +13,20 @@
 - 告警三档：人类摘要走 stdout，告警走 stderr；`--json` 时 stdout 只有 JSON，告警仍在 stderr。
 - 坏记录降级：`state.json` / `lock.json` / `aliases.json` / `.skills.json` 解析失败时，status 记一条
   `unreadable-record` 告警（点名文件）并按「没有该记录」继续盘点，整体仍退出 0。
+
+## 状态词与出口
+
+本表是状态词的唯一权威表：`public/skills-registry/SKILL.md` 里的同名表是它的派生物，`test/skill-table.test.ts` 断言两者一致。改这张表必须同步改技能。
+
+| 状态 | 含义 | 出口 |
+|---|---|---|
+| `clean` | 与中心仓渲染结果一致 | 无事 |
+| `drifted` | 部署副本被本地改过 | 要留：`fork` / `project` 直接 `collect`，只读来源用 `collect --to override`；不要了 → `restore` |
+| `missing` | 中心仓管着，站点上没有 | `sync` |
+| `behind` | 上游有更新，本地没改 | `check` 确认后 `upgrade <pack>` |
+| `diverged` | 本地改了，上游也更新了 | 先 `collect` 再 `upgrade`；或 `restore` 后 `upgrade` |
+| `overridden` | 覆盖层渲染正常 | 无事，上游更新后 `sync` 自动重渲染 |
+| `override-stale` | 锚点失配，该技能被阻断 | 人决定：改 `find` / 删覆盖 / 转 `fork`。三条都别自动做 |
+| `held` | 有意钉在旧版 | 不告警，也别顺手升级 |
+| `baseline-behind` | fork 的基线落后于上游 | 只提示，不改 |
+| `broken-ref` | 引用的技能在库里不存在了 | 修 `requires`，或把源 `adopt` 回来 |
