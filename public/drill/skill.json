@@ -1,0 +1,12 @@
+{
+  "scope": "public",
+  "targets": [
+    "codebuddy-global"
+  ],
+  "upstream": null,
+  "pinned": null,
+  "derived_from": null,
+  "only_on": [],
+  "adopted": null,
+  "shadows": null
+}
