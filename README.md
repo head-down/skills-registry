@@ -9,7 +9,8 @@ CodeBuddy 单环境下的技能资产库：中心仓是唯一真相源，按需�
 
 ## 从零构建
 
-前置：Node ≥ 22 与 git。零第三方运行时依赖。
+前置：Node ≥ 22 与 git。零第三方运行时依赖。**换一台机器接入（工作电脑、第二台机器）照
+[docs/onboarding.md](docs/onboarding.md) 走**，那份文档带每步的期望输出与否决条件。
 
 ```bash
 npm install
