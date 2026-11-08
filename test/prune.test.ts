@@ -13,6 +13,7 @@ import {
   writeConfig,
   writeProjectManifest,
   writeRegistrySkill,
+  writeState,
 } from "./helpers/fixtures.js";
 import { createWorld, type World } from "./helpers/world.js";
 
@@ -250,3 +251,77 @@ test("--json 时 stdout 只有清单对象", (t) => {
   assert.equal(doc.snapshot, null);
   assert.equal(doc.trash, null);
 });
+
+test("项目里有全局同名副本时，prune 在项目站点列出遮蔽项并指向项目那份", (t) => {
+  const world = createWorld();
+  t.after(() => world.dispose());
+  writeConfig(world);
+  writeProjectManifest(world, { project: "demo", requires: [], declined: [] });
+  writeRegistrySkill(world, "public/managed", skillFiles("managed"));
+  deploySkill(globalDeployDir(world), "managed", skillFiles("managed"));
+  deploySkill(projectDeployDir(world), "managed", skillFiles("managed", undefined, "项目副本。\n"));
+
+  const listed = world.run(["prune", "--json"], { cwd: world.project });
+
+  assert.equal(listed.code, 0, listed.stderr);
+  const doc = JSON.parse(listed.stdout) as {
+    site: string;
+    items: { kind: string; name: string; path: string }[];
+    summary: Record<string, number>;
+  };
+  assert.equal(doc.site, "demo");
+  const shadowed = doc.items.filter((item) => item.kind === "shadowed");
+  assert.deepEqual(shadowed.map((item) => item.name), ["managed"]);
+  assert.equal(
+    shadowed[0]?.path,
+    join(projectDeployDir(world), "managed"),
+    "要删的是项目里那份副本，不是全局那份",
+  );
+  assert.equal(doc.summary.shadowed, 1);
+});
+
+test("站在项目外时 prune 不产出遮蔽项：连副本在哪都不知道", (t) => {
+  const world = createWorld();
+  t.after(() => world.dispose());
+  writeConfig(world);
+  writeProjectManifest(world, { project: "demo", requires: [], declined: [] });
+  writeRegistrySkill(world, "public/managed", skillFiles("managed"));
+  deploySkill(globalDeployDir(world), "managed", skillFiles("managed"));
+  deploySkill(projectDeployDir(world), "managed", skillFiles("managed"));
+
+  const listed = world.run(["prune", "--json"]);
+
+  assert.equal(listed.code, 0, listed.stderr);
+  const doc = JSON.parse(listed.stdout) as { site: string; items: unknown[] };
+  assert.equal(doc.site, "global");
+  assert.deepEqual(doc.items, [], "全局站点上没有可处置项：managed 受管、遮蔽副本在项目里");
+});
+
+test("处置遮蔽副本后 status 归零，全局那份从 shadowed 回到 clean", (t) => {
+  const world = createWorld();
+  t.after(() => world.dispose());
+  writeConfig(world);
+  writeProjectManifest(world, { project: "demo", requires: [], declined: [] });
+  writeRegistrySkill(world, "public/managed", skillFiles("managed"));
+  deploySkill(globalDeployDir(world), "managed", skillFiles("managed"));
+  writeState(world, "global", { managed: { rendered: skillFiles("managed") } });
+  deploySkill(projectDeployDir(world), "managed", skillFiles("managed", undefined, "项目副本。\n"));
+
+  const applied = world.run(["prune", "--apply", "--yes"], { cwd: world.project });
+  assert.equal(applied.code, 0, applied.stderr);
+  assert.equal(existsSync(join(projectDeployDir(world), "managed")), false, "项目副本应被收走");
+  assert.ok(existsSync(join(globalDeployDir(world), "managed", "SKILL.md")), "全局那份不得被动");
+
+  const status = world.run(["status", "--json"], { cwd: world.project });
+  assert.equal(status.code, 0, status.stderr);
+  const doc = JSON.parse(status.stdout) as {
+    skills: { site: string; name: string; status: string }[];
+    orphans: { kind: string; name: string; site: string }[];
+    summary: Record<string, number>;
+  };
+  assert.deepEqual(doc.orphans.filter((entry) => entry.kind === "shadowed"), [], "遮蔽链应消失");
+  const managed = doc.skills.find((entry) => entry.site === "global" && entry.name === "managed");
+  assert.equal(managed?.status, "clean", "遮蔽解除后全局那份应报 clean");
+  assert.equal(doc.summary.shadowed ?? 0, 0);
+});
+

@@ -51,13 +51,18 @@ export interface PruneOutcome {
 export function planPrune(options: { cwd: string; home: string }): PrunePlan {
   const run = computeStatus(options);
   const site = activeSite(options.cwd, options.home);
-  const items = run.doc.orphans
-    .filter((anomaly) => anomaly.site === site.id)
-    .map((anomaly) => ({
-      kind: anomaly.kind,
-      name: anomaly.name,
-      path: join(site.deploy_dir, anomaly.name),
-    }));
+  const items: PruneItem[] = [];
+  for (const anomaly of run.doc.orphans) {
+    if (anomaly.kind === "shadowed") {
+      // 遮蔽链记的是被遮蔽的那一份（site: "global"），要删的却是项目里那份副本。
+      // 只有站在项目站点上才知道副本在哪；站在全局站点上无从下手，跳过。
+      if (site.project_root === undefined) continue;
+      items.push({ kind: "shadowed", name: anomaly.name, path: join(site.deploy_dir, anomaly.name) });
+      continue;
+    }
+    if (anomaly.site !== site.id) continue;
+    items.push({ kind: anomaly.kind, name: anomaly.name, path: join(site.deploy_dir, anomaly.name) });
+  }
   return {
     site: site.id,
     label: site.label,

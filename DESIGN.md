@@ -501,6 +501,7 @@ skills upgrade <pack> [--to <ref>]
   - 默认动作是**清理**（移入 `<site>/.skills/trash/<ts>/`，可捞回），`--purge` 才是真删；
   - TTY 下二次确认，非 TTY 必须显式 `--yes`；回收区保留最近 3 批，不自动过期删除；
   - 快照是**硬前置**：整树一份 `<site>/.skills/snapshots/prune-<ts>/` 再动手；
+  - `shadowed` 条目记在被遮蔽的那一份名下（`site: "global"`），但**要删的是项目里那份副本**：站在项目站点上跑时按项目部署目录定位处置；站在项目外不产出 `shadowed` 条目（不知道副本在哪，不猜）；
   - 命令只是人和 AI 的显式执行入口，**绝不自动触发**。AI 必须先出清单，由人拍板删还是清理。
 - **`status` 三档告警**：`declined` 静默 → 普通 `orphan` 按项目一行计数 → `shadowed` 旧副本与 `zombie` 死名**逐条 warning**（只有这两种有害，必须点名）。
 - **原则**：项目级技能目录的写权归 CLI（`mode: project` 引用、`adopt`、`prune` 的删移都由它执行），项目仓库不兜底、不存技能。
