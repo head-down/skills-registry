@@ -1,0 +1,15 @@
+{
+  "scope": "fork",
+  "targets": [],
+  "project_only": true,
+  "upstream": "matt-pocock",
+  "pinned": "v1.3.2",
+  "derived_from": {
+    "package": "matt-pocock",
+    "commit": "d1478fcb140db0b93c0c8df17bcfd311844749d0",
+    "ref": "v1.3.2"
+  },
+  "only_on": [],
+  "adopted": null,
+  "shadows": null
+}
