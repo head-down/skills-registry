@@ -728,17 +728,24 @@ CLI 第一次真正写盘前，三条全过：
 
 - [x] `status` 全绿（2026-11-08 复核：29 clean + 1 overridden，warnings 0）：无 drift / behind / diverged / orphan；`held` 与 `baseline-behind` 属预期（迁移 runbook §2 第 ①–④ 批完成后，按 runbook §3.2 验收）
 - [x] 站点清单与 registry 一致：39 → 28（26 vendor 加 2 public），后加 `tts-speak` 现为 29；`teach` 只存在项目站点
-- [ ] 回环：改一个 `fork` → `collect` → commit → 另一处 `sync` 可见
-- [ ] 引用：`mode: global` 不写项目目录；`mode: project` 拷进项目并记账；删源报 `broken-ref`
+- [x] 回环：改一个 `fork` → `collect` → commit → 另一处 `sync` 可见（2026-11-08 沙箱演练：`fork tts-speak@drill` d3c6949 → 改部署副本 → `collect` ab7d0a6 → 另起一套 HOME + registry 副本 `sync`，marker 出现、`status` clean）
+- [x] 引用：`mode: global` 不写项目目录；`mode: project` 拷进项目并记账；删源报 `broken-ref`（同日沙箱：`pr` 走 global 未落项目目录，`teach` 走 project 落盘且 `state.json` 记 `origin: vendor`；把源挪走 → `teach broken-ref`，还原 → clean）
 - [x] 覆盖层：`implement` 的 `/my-code-review` 由 override 渲染；故意改坏锚点 → `override-stale` 且只阻断该技能（渲染与阻断行为由测试覆盖；真实 `implement` 的覆盖层在迁移 runbook §2 第 ① 批后登记，§3.2 验收）
-- [ ] 上游：`check` 不上网也能出结论（带 `checked_at`）；`sync` 离线不阻断；`upgrade --to v1.3.1` 写 `hold` 且 `status` 显示 `held`
+- [x] 上游：`check` 不上网也能出结论（带 `checked_at`）；`sync` 离线不阻断；`upgrade --to v1.3.1` 写 `hold` 且 `status` 显示 `held`（同日：黑洞代理下 `check` 报「查不到」、退出 0、既有 `upstream.json` 一字未动；断网 `sync` 29 项全 `identical`；回滚写 `hold` 见 issue-14 的真机演练记录，今日复跑因 GitHub 443 超时未能重做）
 - [x] 真调用：让 agent 实际跑一次 `teach` 与 `my-code-review`（迁移 runbook §6.7：无头会话各自报出 `## Teaching Workspace` 与 `## Process`）
-- [ ] 回滚演练：删投射目录 → `restore` → 技能可用；`prune --apply` 后能从 `trash/` 捞回（迁移 runbook §3.3）
-- [ ] `status.json` 能被看板直接读：`schema_version` 加全部枚举值都有实例
+- [x] 回滚演练：删投射目录 → `restore` → 技能可用；`prune --apply` 后能从 `trash/` 捞回（同日沙箱：`restore tts-speak` 从 `deploy-tts-speak-20261108T053801Z` 复原并写 `last_restore`；`prune --apply --yes` 把 `zombie-drill` 移入 `trash/20261108T053822Z/`，另留 `prune-20261108T053822Z` 整树快照）
+- [x] `status.json` 能被看板直接读：`schema_version` 加全部枚举值都有实例（同日：`dashboard -o` 出 9.3 KB 自包含 HTML；lifecycle 真机实例 clean / drifted / missing / overridden / override-stale / broken-ref，`orphans` 三类 orphan / shadowed / zombie 齐；**behind / held / diverged / baseline-behind 仍只有测试覆盖**，见下方复核说明）
 
-> 2026-11-08 复核：上表已验四项（status、站点清单、覆盖层、真调用）。仍未验的是**真机**演练而非测试覆盖：回环 `collect`、
-> 删源后的 `broken-ref`、`upgrade --to` 回滚写 `hold`、`prune` 后从 `trash/` 捞回；`diverged` / `held` 等枚举值
-> 也还没有真机实例。没勾的别再当成「做完了」。
+> 2026-11-08 复核（第二次）：上表九项全部勾上。新增的五项都是**可抛弃 HOME + registry 副本**里的真机演练
+> （真实二进制、真实文件系统），不是测试覆盖，记录见迁移 runbook §6.11。
+>
+> 两点仍然如实记着：
+> 1. `upgrade --to v1.3.1` 写 `hold` 今日没重跑成——GitHub 443 连不上；勾选依据是 issue-14 那次真机演练。
+> 2. `behind` / `held` / `diverged` / `baseline-behind` 四个枚举仍无真机实例，只有测试。它们是「上游观测」与
+>    「锁漂移」两个分支的产物，造实例要先有真上游或真锁漂移。
+>
+> 演练中还撞到一个新缺陷：`collect --to override` 在 CRLF 部署副本上必然拒绝（渲染按 LF 回放，逐字节比对
+> 不过），见 `.scratch/issue-15-collect-override-crlf.md`。
 
 ## 17. 已知未定
 

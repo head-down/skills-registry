@@ -503,3 +503,20 @@ pingpong 里那份与 fork 逐字相同是设计如此——隔离级别就是�
 
 路径说明：`docs/customization-paths.md`（流程图 + 判据表 + 常见错法 + 状态词对照）。
 
+### 6.11 验收补测（第二次，可抛弃 HOME 里的真机演练）
+
+DESIGN §16 剩的五项都是「真机演练」，这次一次做完。骨架：`git clone` 一份中心仓到 `%TEMP%`、另给一个 HOME，`config.json` 把 `codebuddy-global` 指向 `%TEMP%` 里的空站点。所有写盘都落在临时目录，真实 `~/.codebuddy` 与 `mine/.codebuddy/skills` 没被改动。
+
+- **回环**：`fork tts-speak --as drill`（d3c6949）→ 改部署副本 → `collect tts-speak`（ab7d0a6）→ 另起一套 HOME + registry 副本 `sync`，marker 出现在第二处站点，`status` clean。
+- **引用**：项目 `.skills.json` 同时声明 `pr`（global）与 `teach`（project）。global 只校验不落项目目录；project 落盘且 `state.json` 记 `origin: vendor`。把 `vendor/matt-pocock/teach` 挪走 → `teach broken-ref`，还原 → clean。
+- **上游离线**：黑洞代理（`http_proxy=127.0.0.1:9`）下 `check` 报「查不到」、退出 0，既有 `upstream.json` 一字未动；断网 `sync` 29 项全 `identical`、不阻断。`upgrade --to v1.3.1` 今日没重跑成——GitHub 443 超时，勾选依据仍是 issue-14 那次演练。
+- **回滚演练**：先造一次 `updated` 拿到 `deploy-tts-speak-20261108T053801Z`，删部署目录 → `restore tts-speak` 复原并写 `last_restore`；`prune --apply --yes` 把 `zombie-drill` 移入 `trash/20261108T053822Z/`，另留 `prune-20261108T053822Z` 整树快照。
+- **status.json / 看板**：`dashboard -o` 出 9.3 KB 自包含 HTML。lifecycle 凑到 clean / drifted / missing / overridden / override-stale / broken-ref 六个真机实例，`orphans` 的 orphan / shadowed / zombie 三类齐；`behind` / `held` / `diverged` / `baseline-behind` 仍只有测试覆盖（要真上游观测或真锁漂移才造得出）。
+
+演练里撞到一个新缺陷，单独记了单：**`collect --to override` 在 CRLF 部署副本上必然拒绝**（渲染按 LF 回放，逐字节比对不过），见 `.scratch/issue-15-collect-override-crlf.md`。同一份副本转成 LF 再收编就成功，所以不是锚点推导的问题。
+
+**测试与网络的坑**：`npm test` 里那几条覆盖层测试会真的去连 `https://github.com/acme/skills`（夹具里的假上游）。GitHub 通的时候它秒回 404，测试全过；GitHub 超时的时候每条要等 20 秒，而且 `git ls-remote` 的孙进程会拖住临时 registry，让 `dispose()` 报 `EBUSY: rmdir …registry` —— 看起来像测试挂了，其实是网络。判定办法：断网复跑，`201/201` 通过就与代码无关（这一点今天实测过）。所以推之前先确认 GitHub 连得上，连不上就别推。
+
+另一个过程教训：**演练目录不能放在被纳管的项目里**。第一次把沙箱建在 `mine/.scratch/` 下，CLI 顺着祖先找到 `mine/.skills.json`，把 `teach` 真投到了 `mine/.codebuddy/skills`（内容与原来逐字相同，只是多了一份快照、`deployed_at` 变了）。已删掉快照与 `tmp`，真实站点 `status` 仍 clean。演练一律放 `%TEMP%`。
+
+
