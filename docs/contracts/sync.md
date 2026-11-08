@@ -1,5 +1,7 @@
 # sync 全局投射（T04 定稿）
 
+- `project_only: true` 的技能永不进全局：即使 `targets` 列了 `codebuddy-global`，读注册表即报互斥并退出 1。
+  这类技能只能由项目 `requires[].mode = project` 投到项目站点；写 `mode: global` 引用它判 `broken-ref`。
 - 范围：只投全局站点。`public` / `vendor` / 活跃 `fork` / `local` 进全局；`projects/` 与 `requires` 留给 T06。
   `skill.json.targets` 不含 `codebuddy-global` 的技能不铺。
 - 差异四类（封闭）：`missing` / `updated` / `identical` / `blocked`。执行期失败不新增第五类：
