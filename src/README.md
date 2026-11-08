@@ -23,8 +23,8 @@ src/
 │   ├── registry.ts        中心仓五类来源扫描与按 name 建索引
 │   ├── local-files.ts     state.json / aliases.json / lock.json / .skills.json 读取
 │   ├── status.ts          只读盘点与 status.json 契约
-│   ├── override.ts        覆盖层记录读取与锚点渲染（见 `override.md`）
-│   ├── deploy.ts          全局站点投射：差异规划、原子换入、state.json 记账（见 `sync.md`）
+│   ├── override.ts        覆盖层记录读取与锚点渲染（见 `docs/contracts/override.md`）
+│   ├── deploy.ts          全局站点投射：差异规划、原子换入、state.json 记账（见 `docs/contracts/sync.md`）
 │   ├── snapshot.ts        快照命名、整目录拷贝与按 (站点, 技能) 保留最近三份
 │   ├── upstream.ts        上游观测（ls-remote、tag 语义序、upstream.json、取件缓存）
 │   ├── pack-upgrade.ts    升级/回滚内核：取件、方向判定、改 lock、替换 vendor、提交与注记 tag
