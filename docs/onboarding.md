@@ -6,11 +6,24 @@
 
 ## 0. 结论先行
 
-不是「clone 下来直接跑」。三件事必须先有，缺一样后面全是空转：
+一条命令：
+
+```bash
+git clone https://github.com/head-down/skills-registry.git && cd skills-registry
+npm run init
+```
+
+它依次做：Node 版本门 → `npm ci` → 构建 → 启动器 → 写本机配置 → `status` → `sync`。
+幂等，重跑只补缺的；`--dry-run` 先看计划，`--no-sync` 只准备不投射，`--force` 才允许覆盖已有配置。
+检测到 `drifted` 时它**不投射**，把「留哪份」留给人。
+
+它覆盖下面三件事，缺一样后面全是空转：
 
 1. 构建产物 `dist/cli.js`（`npm ci && npm run build`）
 2. `skills` 命令在 PATH 上（`npm run shim` + 加 PATH）
 3. 本机配置 `~/.codebuddy/.skills/config.json`（**缺了不会报错，只会静默什么都不投**）
+
+第 1–3 节是这三件事的手工等价步骤，用于排查 `init` 卡在哪一步；正常接入不必逐条执行。
 
 ## 1. 前置检查
 
@@ -22,7 +35,7 @@ git ls-remote https://github.com/head-down/skills-registry.git HEAD   # 公司�
 
 三条都通过再往下。`ls-remote` 失败先解决网络或凭证，后面所有步骤都依赖能 clone。
 
-## 2. 装 CLI
+## 2. 装 CLI（手工等价步骤）
 
 clone 到**家目录下**，路径不要带空格：
 

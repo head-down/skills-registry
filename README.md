@@ -9,14 +9,16 @@ CodeBuddy 单环境下的技能资产库：中心仓是唯一真相源，按需�
 
 ## 从零构建
 
-前置：Node ≥ 22 与 git。零第三方运行时依赖。**换一台机器接入（工作电脑、第二台机器）照
-[docs/onboarding.md](docs/onboarding.md) 走**，那份文档带每步的期望输出与否决条件。
+前置：Node ≥ 22 与 git。零第三方运行时依赖。换一台机器就一条命令：
 
 ```bash
-npm install
-npm run build   # tsc 编译到 dist/，并把 7 位 git sha 与构建时间编进产物
-npm run shim    # 在 ~/.local/bin 生成 skills 与 skills.cmd 两个薄壳
+git clone <仓库> && cd skills-registry
+npm run init    # 依赖 → 构建 → 启动器 → 本机配置 → 盘点 → 投射
 ```
+
+`npm run init` 幂等，重跑只补缺的部分；`--dry-run` 先看计划，`--no-sync` 只准备不投射，
+`--force` 才允许覆盖已存在的本机配置。检测到 drifted 时它不投射，把判断留给人。
+手工等价步骤、每步期望输出与否决条件见 [docs/onboarding.md](docs/onboarding.md)。
 
 把 `~/.local/bin` 加进 PATH 后即可直接运行 `skills`。启动器写死仓库绝对路径、可删可重生成；仓库搬家后重跑
 `npm run shim`。不要用 `npm link`（会往 Node 安装目录写 shim 且需要管理员权限）。

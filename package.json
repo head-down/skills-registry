@@ -9,6 +9,7 @@
   },
   "scripts": {
     "gen": "node scripts/gen-commands-index.mjs",
+    "init": "node scripts/bootstrap.mjs",
     "hooks:install": "node scripts/install-hooks.mjs",
     "build": "node scripts/build.mjs",
     "shim": "node scripts/install-shims.mjs",
