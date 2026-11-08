@@ -19,7 +19,7 @@
 | `adopt` | 把项目技能升格为中心仓资产（先过 lint，再入库并改写项目声明） | #21 |
 | `unadopt` | 撤销一次采纳：还原项目副本、删部署与中心仓目录，一个 commit | #22 |
 | `fork` | 把一份技能升格成自有变体（有覆盖层时一并升格并删除记录） | #23 |
-| `collect` | 把部署目录的改动收回中心仓（只对 fork / project 生效） | #23 |
+| `collect` | 把部署目录的改动收回中心仓（fork / project，或 `--to override` 收成覆盖层） | #23 |
 | `upgrade` | 升级或回滚上游到指定 ref（一次一个 commit，回滚自动写 hold） | #19 |
 | `restore` | 用快照恢复部署目录，丢弃本地改动 | #24 |
 | `snapshots` | 列举或回收站点快照（list / gc --keep <n>） | #24 |

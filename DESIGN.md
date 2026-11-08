@@ -40,7 +40,7 @@
 | **撤销（unadopt）** | 已采纳的资产退回项目。改变归属，不改变内容 |
 | **fork** | 从上游分叉出的一整份自有拷贝，双向可改可回流 |
 | **覆盖层（override）** | 声明式薄 delta，套在上游技能上，投射时渲染 |
-| **收集（collect）** | 把部署目录里的改动收进 registry。只对 `fork` / `project` 生效 |
+| **收集（collect）** | 把部署目录里的改动收进 registry。只对 `fork` / `project` 生效；带 `--to override` 时把引用技能的文本改动收成覆盖层 |
 | **恢复（restore）** | 用快照或 registry 已知内容覆盖部署目录，丢弃本地改动 |
 | **清理（prune）** | 处置不该存在的技能目录：先移入垃圾区，`--purge` 才真删 |
 
@@ -278,7 +278,7 @@ registry **不登记消费者**：它不知道谁在用，也不需要知道。�
   - `global`（默认）：只校验全局已投射且来源匹配，**不写项目目录**。
   - `project`：拷贝到 `<项目>/.codebuddy/skills/<name>`，在项目 `state.json` 记账。用于项目要自足（clone 即得）、技能 `targets: []` 不铺全局、将来 CI。
 - **不钉版本。** 引用总是跟随 `lock.json` 当前解析结果；`mode` 只决定文件落在哪，不冻结内容。
-- **引用只读。** 项目内改动 → 该技能标 `drifted`；出口只有两个：丢弃重投（`sync --force`）或 `fork --project` 升格为项目自有变体。`collect` **不接受**引用技能——「我同意上游」的语义下，一改就该换形态。
+- **引用只读。** 项目内改动 → 该技能标 `drifted`；出口三个：`collect --to override` 收成覆盖层（所有站点生效）、`fork --project` 升格为项目自有（仅该项目）、`restore` / `sync --force` 丢弃。不带 `--to override` 时 `collect` 仍拒绝引用技能——默认不替人判断改动该给谁。
 - **失效即报错。** 源被删 / 改名 → `broken-ref`：不删项目里的旧副本、不自动按 `aliases.json` 重链，`status` 打印别名候选，人工确认是重链还是转 fork。项目仍可运行，坏的是「下次 sync」。
 - **同名硬冲突。** 同一项目内一个 `name` 只允许一份；项目自有技能与 `mode: project` 引用撞名 → 拒绝投射并报错，不按投射顺序覆盖。跨 scope 仍按 §3.1：项目遮蔽全局。
 - **未声明的存在是 `orphan`**：不投射、也不删除，清理走 `prune`。
@@ -320,6 +320,7 @@ registry **不登记消费者**：它不知道谁在用，也不需要知道。�
 - 不用统一 diff：为一行替换付出 `git apply` 加上下文行号的复杂度不值，Windows/CRLF 下更易碎。
 - 关键收益：**失效检测是免费的**——锚点找不到就是「上游改了那一段」，是信号而非事故。整文件替换永远「应用成功」，会静默吞掉上游更新。
 - 只对只读 scope（`public` / `vendor`）生效；fork / project 本身可改，不再套层。
+- 回笼：`collect <name> --to override --reason <理由>` 从部署副本反推锚点编辑，按记录回放、与部署目录逐字节相同才写盘；新增/删除文件、整文件替换、锚点不唯一一律拒绝（那属于 fork）。已有记录要重写必须加 `--replace`。
 
 ### 7.3 失效语义
 
@@ -330,7 +331,7 @@ registry **不登记消费者**：它不知道谁在用，也不需要知道。�
 
 ### 7.4 升格为 fork 的边界
 
-- 触发（`status` 提示，不自动转）：同一锚点连续 2 次 stale；或 edits 超过 3 条且跨 2 个以上文件。
+- 触发（`status` 提示，不自动转）：改动表达不成锚点（新增/删除文件、整文件替换），或同一锚点连续 2 次 stale 后决定不再重锚。数量不是判据——三条锚得住的小改，比一条锚不住的整段重写更该留在覆盖层。
 - 动作（粗粒度已定）：写进 `forks/<name>@<variant>/`、`derived_from` 指向当时的上游 commit、删除 `overrides/<name>/`、一个 commit。
 - 方向是单向的：覆盖层是「我基本同意上游，只有这一处不同意」；fork 是「这份现在是我的了」。
 
@@ -537,7 +538,7 @@ skills upgrade <pack> [--to <ref>]
 
 | 动作 | 方向 | 语义 |
 |---|---|---|
-| `collect` | deploy → registry | 把部署目录的改动收进资产（仅 `fork` / `project`） |
+| `collect` | deploy → registry | 把部署目录的改动收进资产（`fork` / `project`，或 `--to override` 收成覆盖层） |
 | `restore` | snapshot / registry → deploy | 用已知内容覆盖部署目录，丢弃本地改动 |
 | `unadopt` | registry → 项目 | 改变**归属**，内容不变 |
 | 撤销 fork | git 加 `sync` | `git rm -r forks/<name>@<variant>`、清 `active_forks`、`sync`（覆盖前自动快照） |
@@ -563,6 +564,7 @@ skills adopt <path> --to public|projects/<n>|vendor/<pack> \
 skills unadopt <name> [--no-restore] [--yes]
 skills fork <name> --as <variant> [--project] [--from <ref>]
 skills collect [--project]                     # 仅 fork / project scope
+skills collect <name> --to override --reason <文本> [--dry-run | --replace] [--project]
 
 # 上游
 skills upgrade <pack> [--to <ref>]             # 目标更旧即回滚，自动写 hold

@@ -148,6 +148,6 @@ npm run hooks:install   # 每个克隆跑一次，启用 .githooks
 
 完整方案见 [DESIGN.md](DESIGN.md)：术语表、数据模型、投射规则、引用、覆盖层、采纳与撤销、上游检测与留存、
 噪声治理、命令面、`status.json` 契约、迁移步骤、验收清单。迁移执行步骤见
-[docs/migration-runbook.md](docs/migration-runbook.md)。
+[docs/migration-runbook.md](docs/migration-runbook.md)。定制该走哪条路（override / fork / 升格）见 [docs/customization-paths.md](docs/customization-paths.md)。
 
 生态盘点见 [docs/research/skill-management-landscape.md](docs/research/skill-management-landscape.md)。

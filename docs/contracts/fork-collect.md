@@ -13,10 +13,15 @@
   打印诊断（升格会静默丢掉定制）。升格完成后覆盖层与 fork 的互斥硬错自然不再触发。
 - 一次 fork 一个 commit，模板 `fork: <name>@<variant>`；提交失败不回滚，报「文件已落盘未提交」。
 - `collect [<name>] [--project]`：只对 `fork`（全局站点）与 `project`（项目站点，配合 `--project`）生效。显式点名引用技能一律
-  报错退出 1，提示「引用只读，改请 fork」；不带名字时只检查有改动的技能，安静跳过引用，但有改动的引用同样报错。
+  报错退出 1，提示改走 `collect --to override` 或 `fork`；不带名字时只检查有改动的技能，安静跳过引用，但有改动的引用同样报错。
   项目站点上「引用副本」与「项目自有技能」同名同形，靠 `state.json` 的 `origin.type` 区分（T06）：只有 `project` 可收回，
   `public` / `vendor` / `fork` / `local` / `override` 一律按引用处理；`origin.type === "project"` 但 `target` 不带
   `project:` 前缀的记录同样不收回（它不属于项目站点）；无 origin 的旧记录交给 `registry.projects` 判定。
+- `collect <name> --to override --reason <文本> [--dry-run | --replace] [--project]`：把引用技能的部署副本反推成
+  `overrides/<name>/override.json`。只接受现有文件里的文本替换——新增/删除文件、整文件替换、锚点不唯一一律失败退出 1，
+  错误里直接指向 fork。写盘前按记录回放，渲染结果必须与部署目录逐字节相同；`--reason` 必填；已有记录不加 `--replace`
+  拒绝重写，重写时保留旧的 `only_on`。一个 commit，模板 `collect: <name> (override)`；回写该技能的
+  `source_sha256`（源）/ `rendered_sha256`（部署）/ `resolved_commit`，status 随即为 `overridden`。
 - 比对口径：`state.json` 的 `rendered_sha256` 与部署目录逐文件哈希（CRLF→LF）求差；无改动即 `collect` 空操作。
 - 收进时整份替换 registry 技能目录，但 `skill.json` 保留 registry 那份（意图权威不进部署回流）。一个技能一个 commit，模板
   `collect: <name>`；收完回写该技能的 `source_sha256` / `rendered_sha256` / `resolved_commit`，status 随即回到 `clean`。
