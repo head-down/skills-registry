@@ -1,0 +1,10 @@
+{
+  "scope": "vendor",
+  "targets": [],
+  "upstream": "matt-pocock",
+  "pinned": "v1.3.2",
+  "derived_from": null,
+  "only_on": [],
+  "adopted": null,
+  "shadows": null
+}

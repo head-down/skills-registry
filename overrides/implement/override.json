@@ -1,0 +1,12 @@
+{
+  "for": "vendor/matt-pocock/implement",
+  "reason": "收尾审查走个人规范版 /my-code-review",
+  "only_on": [],
+  "edits": [
+    {
+      "file": "SKILL.md",
+      "find": "Once done, call the Skill tool with \"code-review\" to review the work.",
+      "replace": "Once done, call the Skill tool with \"my-code-review\" to review the work."
+    }
+  ]
+}
