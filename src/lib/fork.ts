@@ -63,6 +63,12 @@ export function runFork(options: ForkOptions): ForkRun {
 
   const projectName = options.project ? resolveProjectName(options.cwd) : null;
   const source = resolveSource(registryRoot, options.home, options, config.active_forks);
+  // 全局变体的唯一去向是全局站点；project_only 的技能在那儿永远投不出来，别产出这种死资产。
+  if (source.skill !== null && source.skill.intent.project_only === true && !options.project) {
+    throw new CliError(
+      `${name} 只投项目站点：fork 要带 --project 落到 projects/<项目>/，不建全局变体`,
+    );
+  }
   if (!existsSync(join(source.dir, "SKILL.md"))) {
     throw new CliError(`${source.dir} 不是技能目录（缺 SKILL.md），无法 fork`);
   }

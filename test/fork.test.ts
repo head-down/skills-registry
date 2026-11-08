@@ -258,6 +258,51 @@ test("--project 落在 projects/<project>/<name>，不写 forks/", (t) => {
   assert.equal(lastCommit(world), "fork: demo@mine");
 });
 
+test("project_only 技能不能建全局变体：不带 --project 直接拒绝", (t) => {
+  const world = createWorld();
+  t.after(() => world.dispose());
+  writeConfig(world);
+
+  writeRegistrySkill(world, "vendor/acme/teach", skillFiles("teach", {
+    scope: "vendor",
+    targets: [],
+    project_only: true,
+    upstream: "github.com/acme/skills",
+    pinned: "v1.0.0",
+  }));
+  commitAll(world, "feat: vendor teach");
+
+  const result = world.run(["fork", "teach", "--as", "custom"]);
+
+  assert.equal(result.code, 1);
+  assert.match(result.stderr, /--project/);
+  assert.ok(!existsSync(join(world.registry, "forks", "teach@custom")));
+  assert.equal(registryStatus(world), "", "拒绝后不得留下任何改动");
+});
+
+test("project_only 技能带 --project 可以落成项目自有技能", (t) => {
+  const world = createWorld();
+  t.after(() => world.dispose());
+  writeConfig(world);
+
+  writeRegistrySkill(world, "vendor/acme/teach", skillFiles("teach", {
+    scope: "vendor",
+    targets: [],
+    project_only: true,
+    upstream: "github.com/acme/skills",
+    pinned: "v1.0.0",
+  }));
+  commitAll(world, "feat: vendor teach");
+  writeProjectManifest(world, { project: "mine", registry: world.registry });
+
+  const result = world.run(["fork", "teach", "--as", "custom", "--project"], { cwd: world.project });
+
+  assert.equal(result.code, 0, result.stderr);
+  const meta = registryJson(world, "projects/mine/teach/skill.json");
+  assert.equal(meta.scope, "project");
+  assert.ok(!existsSync(join(world.registry, "forks", "teach@custom")));
+});
+
 test("fork 在脏工作区上拒绝执行", (t) => {
   const world = createWorld();
   t.after(() => world.dispose());
