@@ -69,8 +69,24 @@ function commitAll(dir: string, message: string): void {
   git(dir, ["commit", "-q", "-m", message]);
 }
 
+/**
+ * Windows 上子进程（git / CLI）刚退出时，目录句柄可能还没完全释放，
+ * 紧接着 rmdir 会短暂 EBUSY。这里只对 EBUSY 多等一会儿，超过预算仍抛错，
+ * 不掩盖真正的文件泄漏。
+ */
 function removeTree(dir: string): void {
-  rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+  const deadline = Date.now() + 10_000;
+  for (;;) {
+    try {
+      rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+      return;
+    } catch (error) {
+      const busy = (error as NodeJS.ErrnoException).code === "EBUSY";
+      if (!busy || Date.now() > deadline) throw error;
+      // 同步 sleep：测试清理是同步流程，不值得为此改成异步。
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 200);
+    }
+  }
 }
 
 /** 建一个完全隔离的世界：临时 HOME、临时中心仓、临时项目、本地 git 上游。 */
