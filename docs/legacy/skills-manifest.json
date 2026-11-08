@@ -1,0 +1,80 @@
+{
+  "description": "用户级 skill (~/.codebuddy/skills) 来源清单。mattpocock 系 skill 由本清单管理，更新时按 managed 列表全量替换（先删旧再装新）；untouched 列表一律不动。",
+  "updated": "2026-10-06",
+  "sources": {
+    "mattpocock/skills": {
+      "upstream": "https://github.com/mattpocock/skills",
+      "type": "managed",
+      "version": "v1.3.1",
+      "installMethod": "copy",
+      "note": "官方正式 skill（engineering + productivity），本地保持 26 个（v1.3.1，2026-10-06 同步）。上游技能已按 engineering/productivity 分目录。v1.3 破坏性变化：领域文档约定 CONTEXT.md→GLOSSARY.md（本机 flowable-plus 仓库已随之 git mv 并更新活文档引用）。上游已删除 resolving-merge-conflicts（无替代）；新增 implement-spec/pr/retro。含官方附属文件（agents/openai.yaml、wizard/template.sh、writing-for-agents/SKILL-MECHANICS.md）。teach 的排除口径见顶层 `exclusions` 字段（唯一权威，此处不复述）。全局 implement/SKILL.md 有本地定制（收尾指向 /my-code-review 而非 /code-review），每次全量替换后须重新打上。",
+      "skills": [
+        "ask-matt",
+        "code-review",
+        "codebase-design",
+        "diagnosing-bugs",
+        "domain-modeling",
+        "grill-me",
+        "grill-with-docs",
+        "grilling",
+        "handoff",
+        "implement",
+        "implement-spec",
+        "improve-codebase-architecture",
+        "pr",
+        "prototype",
+        "research",
+        "retro",
+        "setup-matt-pocock-skills",
+        "tdd",
+        "to-questionnaire",
+        "to-spec",
+        "to-tickets",
+        "triage",
+        "wait-what",
+        "wayfinder",
+        "wizard",
+        "writing-for-agents"
+      ]
+    },
+    "other": {
+      "type": "untouched",
+      "note": "以下条目不属于 mattpocock/skills，更新 mattpocock 系时不得触碰。",
+      "skills": {
+        "meoo-cli": "秒悟(Meoo)平台 skill，用户自定义安装",
+        "readme-template": "用户自定义 README 模板 skill",
+        "ponytail": "用户自定义 ponytail 系列（符号链接 -> ~/.agents/skills/ponytail）",
+        "ponytail-audit": "用户自定义 ponytail 系列（符号链接）",
+        "ponytail-debt": "用户自定义 ponytail 系列（符号链接）",
+        "ponytail-gain": "用户自定义 ponytail 系列（符号链接）",
+        "ponytail-help": "用户自定义 ponytail 系列（符号链接）",
+        "ponytail-review": "用户自定义 ponytail 系列（符号链接）",
+        "git-commit": "其他来源（符号链接 -> ~/.agents/skills/git-commit）",
+        "github-issues": "其他来源（符号链接 -> ~/.agents/skills/github-issues）",
+        "drill": "自有 skill（2026-09-02）：面试问答演练，配合 teach 工作区使用；姊妹 skill interview-course（bootstrap）待触发后创建"
+      }
+    }
+  },
+  "exclusions": {
+    "note": "**不得安装到 ~/.codebuddy/skills 的 skill**（同步 / 升级时须跳过）。本字段是排除项的唯一权威，其余文件只引用不复述。",
+    "skills": {
+      "teach": "2026-09-06 决策。Why：teach 自带工作区与学习记录，装在全局会在全局目录建工作区、污染其他项目。How：各项目工作区各自持有副本（如 flowable-plus 的 .codebuddy/skills/teach/），需要时从上游 skills/productivity/teach/ 复制到项目。历史：2026-09-24 曾误装回、2026-10-06 再度清理。"
+    }
+  },
+  "renames": {
+    "note": "mattpocock/skills 历史上改过名的 skill。旧名在本地的残留目录视为孤儿，由新名 skill 取代。",
+    "to-prd": "to-spec",
+    "to-issues": "to-tickets",
+    "writing-great-skills": "writing-for-agents",
+    "diagnose": "diagnosing-bugs(疑似前身，官方当前仅存在 diagnosing-bugs)",
+    "caveman": "官方已移除，无替代",
+    "write-a-skill": "官方已移除，无替代",
+    "zoom-out": "官方已移除，无替代",
+    "resolving-merge-conflicts": "官方于 v1.3.1 移除，无替代（agent 直接处理合并冲突，不再需要专门 skill）"
+  },
+  "orphanCheck": {
+    "method": "对比本地目录与官方 GitHub API (repos/mattpocock/skills/git/trees/main?recursive=1) 的当前 skill 清单，并用 renames 表识别旧名",
+    "verify": "curl -sk 'https://api.github.com/repos/mattpocock/skills/commits?path=skills/<name>/SKILL.md&per_page=1' 有提交记录则说明该名字曾属官方",
+    "note": "官方已改名/移除、但本地仍在的 mattpocock 系条目视为孤儿（renames 表里的旧名）。处理：删除旧名目录（功能已由新名覆盖），或保留并明确标注为 legacy。2026-08-26 已清理项目 .codebuddy/skills 和 ~/.agents/skills 中的全部 7 个旧名残留（to-issues、to-prd、caveman、diagnose、write-a-skill、writing-great-skills、zoom-out）。"
+  }
+}
