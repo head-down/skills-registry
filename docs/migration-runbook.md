@@ -416,3 +416,11 @@ summary: clean 28, overridden 1, orphans 0, drifted 0, missing 0
 
 测试 188 通过（新增 8 条：分类布局 check/upgrade、混合布局、同名浅层优先、未知提交号、超深目录报错、skill_root 生效、同深度撞名）。真机 `check` → v1.3.2（新增 11，删除 0，变更 0）。
 
+
+### 6.7 收尾（同日）
+
+- **真加载验收（此前唯一没做的一项）**：用无头会话验的，不是看文件在不在。`codebuddy -p` 新起一个进程（技能在启动时加载，当前会话看不到删改），让它用 Skill 工具加载 `my-code-review` 与 `teach`，各自报 SKILL.md 第一个二级标题。回报 `## Process` 与 `## Teaching Workspace`，与磁盘逐字一致——两个技能都是真能加载的。
+- **废料清理**：`mine/.skills/trash`（161K）+ `snapshots`（426K）已删。删前把那份 34 项整树快照归档到 `~/.codebuddy/skills.bak-20261108/_project-prune-20261108T025607Z/`：`caveman`、`diagnose`、`write-a-skill`、`writing-great-skills`、`zoom-out`、`teach` 这 6 个只在那里有副本，直接删会永久丢（`caveman`/`write-a-skill`/`zoom-out` 上游已下架，别处没有）。
+- **全局快照没动**：`snapshots gc --keep 3` 报「没有需要回收的快照」。`trimSnapshots` 是按 (站点, 技能) 分组裁剪的，29 份 deploy 快照每个技能只有 1 份，达不到阈值。这不是 bug，是我先前那句「gc 能收掉大部分」说错了——它们的语义是「每技能保留最近 N 份」，不是「全站只留 N 份」。
+- **issue-13 已修**：`prune` 在项目站点内可处置 `shadowed` 遮蔽副本（`src/lib/prune.ts` `planPrune`）。判据是 `site.project_root`——项目站点的 `target` 是 `project:<name>`，不是 null，用 target 区分会一项都列不出来。补了三条测试，全套 191 通过。
+
