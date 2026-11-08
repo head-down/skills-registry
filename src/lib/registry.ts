@@ -3,13 +3,15 @@ import { join } from "node:path";
 import { CliError } from "./errors.js";
 import { readJsonFile } from "./json.js";
 import { compareKeys } from "./order.js";
-import { isDirectory } from "./sites.js";
+import { GLOBAL_TARGET, isDirectory } from "./sites.js";
 
 export type Scope = "public" | "vendor" | "fork" | "project" | "local";
 
 export interface SkillIntent {
   scope?: string;
   targets?: string[];
+  /** 只投项目站点，永不进全局。与 targets 含全局站点同时出现是硬错。 */
+  project_only?: boolean;
   upstream?: string;
   pinned?: string;
   derived_from?: unknown;
@@ -106,6 +108,17 @@ export function readRegistry(root: string | null, options: RegistryOptions): Reg
     add(makeSkill(join(root, "local", name), name, "local", null, null, null));
   }
 
+  // project_only 与「铺全局」是互斥声明：同时写出来时不能猜哪个算数。
+  for (const skill of skills) {
+    if (skill.intent.project_only !== true) continue;
+    if ((skill.intent.targets ?? []).includes(GLOBAL_TARGET)) {
+      throw new CliError(
+        `${skill.name} 声明了 project_only，却把 ${GLOBAL_TARGET} 列进 targets：`
+        + `二者互斥，删掉全局 target 或去掉 project_only（${skill.dir}）`,
+      );
+    }
+  }
+
   for (const bucket of buckets.values()) {
     if (bucket.length < 2) continue;
     const first = bucket[0];
@@ -157,9 +170,10 @@ export function readRegistry(root: string | null, options: RegistryOptions): Reg
   };
 }
 
-/** skill.json 的 targets 缺省视为铺全局；[] 表示不铺。 */
+/** skill.json 的 targets 缺省视为铺全局；[] 表示不铺；project_only 一律不铺。 */
 export function targetsGlobal(skill: RegistrySkill, target: string): boolean {
   if (skill.scope === "project") return false;
+  if (skill.intent.project_only === true) return false;
   const targets = skill.intent.targets;
   if (targets === undefined) return true;
   return targets.includes(target);
@@ -190,6 +204,12 @@ function readIntent(dir: string, name: string): SkillIntent {
   if (typeof raw.scope === "string") intent.scope = raw.scope;
   if (Array.isArray(raw.targets)) {
     intent.targets = raw.targets.filter((item): item is string => typeof item === "string");
+  }
+  if (raw.project_only !== undefined) {
+    if (typeof raw.project_only !== "boolean") {
+      throw new CliError(`技能 ${name} 的 skill.json project_only 必须是布尔值`);
+    }
+    intent.project_only = raw.project_only;
   }
   if (typeof raw.upstream === "string") intent.upstream = raw.upstream;
   if (typeof raw.pinned === "string") intent.pinned = raw.pinned;

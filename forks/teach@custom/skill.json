@@ -1,6 +1,7 @@
 {
   "scope": "fork",
   "targets": [],
+  "project_only": true,
   "upstream": "matt-pocock",
   "pinned": "v1.3.2",
   "derived_from": {

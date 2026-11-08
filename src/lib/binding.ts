@@ -71,6 +71,19 @@ export function resolveRequires(
       continue;
     }
 
+    // project_only 的语义是「只投项目站点」：全局站点永远不会有它，别让人写错模式。
+    if (entry.mode === "global" && skill.intent.project_only === true) {
+      out.push({
+        name: entry.name,
+        mode: entry.mode,
+        skill: null,
+        broken: true,
+        resolved: false,
+        reason: `${skill.name} 只投项目站点，不铺全局；把引用改成 mode: project`,
+      });
+      continue;
+    }
+
     // local 是本机独占：只铺全局站点，不允许借引用拷进项目目录。
     if (entry.mode === "project" && skill.scope === "local") {
       out.push({
