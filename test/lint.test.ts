@@ -155,3 +155,14 @@ test("lint --json 把违规写成结构化输出", (t) => {
   assert.equal(doc.violations[0]?.line, 6);
   assert.equal(typeof doc.violations[0]?.rule, "string");
 });
+
+test("lint 按 forks/<name>@<variant> 的 @ 前那截校验 name", (t) => {
+  const world = createWorld();
+  t.after(() => world.dispose());
+  writeSkill(world, "teach@custom", skill("教与学。\n", "teach"));
+
+  const result = world.run(["lint", join(world.project, "teach@custom")]);
+
+  assert.equal(result.code, 0, result.stderr);
+  assert.match(result.stdout, /通过/);
+});

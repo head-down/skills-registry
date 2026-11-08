@@ -77,7 +77,7 @@ const SKIP_DIRS = new Set([".git", "node_modules", ".skills-cache"]);
 
 export function lintSkillDirectory(dir: string, options: LintOptions = {}): LintResult {
   const violations: LintViolation[] = [];
-  const expectedName = options.expectedName ?? basename(dir);
+  const expectedName = options.expectedName ?? skillNameOf(basename(dir));
 
   const files = collectFiles(dir);
   for (const file of files) {
@@ -102,6 +102,12 @@ export function lintSkillDirectory(dir: string, options: LintOptions = {}): Lint
   }
 
   return { violations: sortViolations(violations), ok: violations.length === 0 };
+}
+
+/** `forks/<name>@<variant>` 的目录名带变体，技能名仍是 @ 前那截。 */
+function skillNameOf(dirName: string): string {
+  const at = dirName.lastIndexOf("@");
+  return at > 0 ? dirName.slice(0, at) : dirName;
 }
 
 function scanLines(file: string, lines: readonly string[], out: LintViolation[]): void {
