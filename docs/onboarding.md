@@ -13,17 +13,18 @@ git clone https://github.com/head-down/skills-registry.git && cd skills-registry
 npm run init
 ```
 
-它依次做：Node 版本门 → `npm ci` → 构建 → 启动器 → 写本机配置 → `status` → `sync`。
+它依次做：Node 版本门 → `npm ci` → 构建 → 启动器 → 仓钩子 → 写本机配置 → `status` → `sync`。
 幂等，重跑只补缺的；`--dry-run` 先看计划，`--no-sync` 只准备不投射，`--force` 才允许覆盖已有配置。
 检测到 `drifted` 时它**不投射**，把「留哪份」留给人。
 
-它覆盖下面三件事，缺一样后面全是空转：
+它覆盖下面四件事，缺一样后面全是空转：
 
 1. 构建产物 `dist/cli.js`（`npm ci && npm run build`）
 2. `skills` 命令在 PATH 上（`npm run shim` + 加 PATH）
 3. 本机配置 `~/.codebuddy/.skills/config.json`（**缺了不会报错，只会静默什么都不投**）
+4. 仓钩子 `.githooks`（`npm run hooks:install`）——缺了提交前不构建、推送前不跑测试，坏代码只能等 CI 发现。
 
-第 1–3 节是这三件事的手工等价步骤，用于排查 `init` 卡在哪一步；正常接入不必逐条执行。
+第 1–3 节是这些的手工等价步骤，用于排查 `init` 卡在哪一步；正常接入不必逐条执行。
 
 ## 1. 前置检查
 
@@ -46,15 +47,24 @@ cd skills-registry
 npm ci
 npm run build
 npm run shim
+npm run hooks:install
 ```
 
 `npm run shim` 在 `~/.local/bin` 写 `skills` 与 `skills.cmd` 两个薄壳，里面写死仓库绝对路径。仓库搬家后重跑这一条即可。不要用 `npm link`（会往 Node 安装目录写 shim 且要管理员权限）。
 
-把 `~/.local/bin` 加进 PATH（只需一次，之后新开的终端生效）：
+`npm run hooks:install` 每个克隆跑一次，把 `.githooks/` 设成 `core.hooksPath`：提交前跑构建，推送前跑全量测试。`npm run init` 已包含这一步。
+
+把 `~/.local/bin` 加进 PATH（只需一次）。`npm run init` 会自己写；手工等价步骤在 Windows 下是：
 
 ```powershell
-setx PATH "%USERPROFILE%\.local\bin;%PATH%"
+$bin = "$env:USERPROFILE\.local\bin"
+$cur = [Environment]::GetEnvironmentVariable('Path', 'User')
+if ($cur -notlike "*$bin*") { [Environment]::SetEnvironmentVariable('Path', "$bin;$cur", 'User') }
 ```
+
+不要用 `setx PATH "%USERPROFILE%\.local\bin;%PATH%"`：`setx` 会把系统 PATH 展开写进用户 PATH，超过 1024 字符直接截断。
+
+写入后当前终端读不到（进程环境在启动时已固定），本终端要用就先 `export PATH="$HOME/.local/bin:$PATH"`。
 
 验证：
 

@@ -81,12 +81,14 @@ if (existingRegistry !== null && !sameRegistry && !force) {
 }
 
 const needInstall = force || !existsSync(join(repoRoot, "node_modules"));
+const hasHooks = existsSync(join(repoRoot, ".githooks"));
 const installArgs = existsSync(join(repoRoot, "package-lock.json")) ? ["ci"] : ["install"];
 
 const steps = [
   { text: needInstall ? `依赖   npm ${installArgs.join(" ")}` : "依赖   已安装，跳过", run: needInstall },
   { text: "构建   node scripts/build.mjs", run: true },
   { text: "启动器 node scripts/install-shims.mjs", run: true },
+  { text: "钩子   git config core.hooksPath .githooks", run: hasHooks },
   {
     text: sameRegistry ? `配置   已指向本仓库，跳过（${toPosix(configPath)}）` : `配置   写入 ${toPosix(configPath)}`,
     run: !sameRegistry,
@@ -144,6 +146,25 @@ function readStatus() {
   return JSON.parse(result.stdout);
 }
 
+// git bash 的 HOME 是 /c/Users/x，注册表与 homedir() 给的是 C:/Users/x。
+function winHome(path) {
+  const mounted = /^\/([a-z])\/(.*)$/i.exec(path);
+  return mounted ? mounted[1].toUpperCase() + ":/" + mounted[2] : path;
+}
+
+/** 把目录写进 Windows 用户 PATH：幂等，不用 setx（它会展开系统 PATH 并被 1024 字符截断）。 */
+function ensureUserPath(dir) {
+  const quoted = dir.replace(/'/g, "''");
+  const script = [
+    "$bin = '" + quoted + "'",
+    "$cur = [Environment]::GetEnvironmentVariable('Path', 'User')",
+    "if ($cur -notlike \"*$bin*\") { [Environment]::SetEnvironmentVariable('Path', \"$bin;$cur\", 'User') }",
+    "[Environment]::GetEnvironmentVariable('Path', 'User') -like \"*$bin*\"",
+  ].join("; ");
+  const result = spawnSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", script], { encoding: "utf8" });
+  return (result.stdout ?? "").trim().toLowerCase() === "true";
+}
+
 const npmCmd = process.platform === "win32" ? "npm.cmd" : "npm";
 
 for (const step of steps) {
@@ -152,6 +173,7 @@ for (const step of steps) {
   if (step.text.startsWith("依赖")) run(npmCmd, installArgs, "安装依赖");
   if (step.text.startsWith("构建")) run(process.execPath, [join(scriptsDir, "build.mjs")], "构建");
   if (step.text.startsWith("启动器")) run(process.execPath, [join(scriptsDir, "install-shims.mjs")], "生成启动器");
+  if (step.text.startsWith("钩子")) run("git", ["config", "core.hooksPath", ".githooks"], "启用仓钩子");
   if (step.text.startsWith("配置")) writeConfig();
   if (step.text.startsWith("盘点")) {
     const summary = readStatus().summary ?? {};
@@ -182,10 +204,18 @@ const pathParts = (process.env.PATH ?? "").split(process.platform === "win32" ? 
 const onPath = pathParts.some((part) => part.length > 0 && normalize(part) === normalize(binDir));
 if (!onPath) {
   say("");
-  say(`${toPosix(binDir)} 还不在 PATH 上，加一次即可：`);
-  say(
-    process.platform === "win32"
-      ? '  setx PATH "%USERPROFILE%\\.local\\bin;%PATH%"'
-      : '  export PATH="$HOME/.local/bin:$PATH"',
-  );
+  say(`${toPosix(binDir)} 还不在 PATH 上。`);
+  if (process.platform === "win32") {
+    // 只在真实主目录下改用户 PATH：测试与 --dry-run 用的是临时 HOME，不能碰真机设置。
+    if (normalize(winHome(home)) === normalize(homedir()) && ensureUserPath(binDir)) {
+      say("  已写入用户 PATH，新开终端生效。");
+    } else {
+      say("  没有自动写入，手工执行这三行（PowerShell）：");
+      say('    $bin = "$env:USERPROFILE\\.local\\bin"');
+      say("    $cur = [Environment]::GetEnvironmentVariable('Path', 'User')");
+      say('    if ($cur -notlike "*$bin*") { [Environment]::SetEnvironmentVariable(\'Path\', "$bin;$cur", \'User\') }');
+    }
+  }
+  say("  本终端立刻可用（当前进程读不到刚写入的值）：");
+  say('    export PATH="' + toPosix(binDir) + ':$PATH"');
 }
