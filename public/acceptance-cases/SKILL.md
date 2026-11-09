@@ -1,6 +1,6 @@
 ---
 name: acceptance-cases
-description: 生成验收级测试用例并跑出证据。当用户说"出测试用例/测试要点/验收清单/这个功能怎么测"、"还漏了什么场景"、或一个功能实现完要做验收时使用。动笔前先读本仓库的 .codebuddy/test-cases.md 环境卡。
+description: 生成验收级测试用例并跑出证据。当用户说"出测试用例/测试要点/验收清单/这个功能怎么测"、"还漏了什么场景"、或一个功能实现完要做验收时使用。动笔前先读本仓事实卡（.codebuddy/test-cases.md，或项目定制版的 references/case-card.md）。
 ---
 
 # 验收级测试用例
