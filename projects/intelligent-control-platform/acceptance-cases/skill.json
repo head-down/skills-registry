@@ -9,10 +9,6 @@
     {
       "name": "acceptance-cases",
       "scope": "public"
-    },
-    {
-      "name": "acceptance-cases",
-      "scope": "project"
     }
   ]
 }
