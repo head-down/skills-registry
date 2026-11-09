@@ -1,0 +1,14 @@
+{
+  "adopted": {
+    "at": "2026-11-09",
+    "from": "intelligent-control-platform",
+    "why": "本仓定制的 implement 变体（比上游多分步与提交约定），遮蔽 vendor 同名技能"
+  },
+  "scope": "project",
+  "shadows": [
+    {
+      "name": "implement",
+      "scope": "vendor"
+    }
+  ]
+}
