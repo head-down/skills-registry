@@ -1,0 +1,20 @@
+{
+  "scope": "public",
+  "targets": [
+    "codebuddy-global"
+  ],
+  "upstream": null,
+  "pinned": null,
+  "derived_from": {
+    "package": "matt-pocock",
+    "commit": "d1478fcb140db0b93c0c8df17bcfd311844749d0",
+    "ref": "v1.3.2"
+  },
+  "only_on": [],
+  "adopted": {
+    "from": "flowable-plus-teach 教学仓（2026-11-09 从仓根迁出，改名 teach-for-drill）",
+    "at": "2026-11-09",
+    "why": "与 drill 配套的教学工作区版，仓内不再是唯一源"
+  },
+  "shadows": null
+}

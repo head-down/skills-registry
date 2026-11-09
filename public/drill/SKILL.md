@@ -11,10 +11,10 @@ argument-hint: "[话题] — 省略则全混合模拟面试"
 
 ## 第 0 步：定位工作区根
 
-工作区根是项目根的 `.codebuddy/skills/teach/`。定位只查这两处，命中即停：
+工作区根按工作区自身的文件判定，与技能装在哪里无关（`teach-for-drill` 与 drill 都装在全局站点）。定位只查这两处，命中即停：
 
-1. `<cwd>/.codebuddy/skills/teach/` —— 含 `SKILL.md` 与 `MISSION.md` 者即为工作区根。
-2. cwd 为子目录时，向上回溯最近的祖先含 `.codebuddy/skills/teach/`。
+1. `<cwd>/MISSION.md` 与 `<cwd>/PROGRESS.md` 同时存在 —— cwd 即工作区根。
+2. cwd 为子目录时，向上回溯最近的同时含这两个文件的祖先。
 
 两处都不中，就停下来问用户工作区路径。
 
