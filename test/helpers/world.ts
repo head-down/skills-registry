@@ -130,9 +130,15 @@ export function createWorld(): World {
     SKILLS_REPO_ROOT: REPO_ROOT,
     GIT_TERMINAL_PROMPT: "0",
     GCM_INTERACTIVE: "never",
-    GIT_CONFIG_COUNT: "1",
+    GIT_CONFIG_COUNT: "2",
     GIT_CONFIG_KEY_0: "credential.helper",
     GIT_CONFIG_VALUE_0: "",
+    // 夹具上游的 https://github.com/... 一律改写成不存在的本地路径：不走网络、立即失败，
+    // 也就不会留下挂住的孙进程把临时目录钉住（Windows 上表现为 dispose 的 EPERM）。
+    GIT_CONFIG_KEY_1: "url.file:///nonexistent-skills-fixture.insteadOf",
+    GIT_CONFIG_VALUE_1: "https://github.com/",
+    // 兜底：万一还有别的 URL 形式漏网，超时压到 1.5s，别让一条测试挂几十秒。
+    SKILLS_UPSTREAM_TIMEOUT_MS: "1500",
     ...extra,
   });
 

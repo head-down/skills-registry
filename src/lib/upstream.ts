@@ -7,8 +7,8 @@ import { readJsonFile, writeJsonFile } from "./json.js";
 import { readLock, type LockPack } from "./local-files.js";
 import { expandPath, globalSite, isDirectory, loadConfig } from "./sites.js";
 
-/** 网络命令的超时：超时即「查不到」，绝不静默当成最新。 */
-export const UPSTREAM_TIMEOUT_MS = 10_000;
+/** 网络命令的超时：超时即「查不到」，绝不静默当成最新。测试用 SKILLS_UPSTREAM_TIMEOUT_MS 压到亚秒。 */
+export const UPSTREAM_TIMEOUT_MS = Number(process.env.SKILLS_UPSTREAM_TIMEOUT_MS) || 10_000;
 /** 取件缓存保留的 ref 数。缓存只做取件，不参与判定。 */
 export const CACHE_KEEP = 3;
 
