@@ -23,7 +23,7 @@ description: 技能资产库的入口——盘点状态、同步到站点、回�
 
 | status | 含义 | 出口 |
 |---|---|---|
-| `clean` | 与中心仓渲染结果一致 | 无事 |
+| `clean` | 本地未改过（磁盘 = state.json 记录）；中心仓是否有新内容由 `sync` 的 updated 表达 | 无事 |
 | `drifted` | 部署副本被本地改过 | 要留：`fork` / `project` 直接 `collect`，只读来源用 `collect --to override`；不要了 → `restore` |
 | `missing` | 中心仓管着，站点上没有 | `sync` |
 | `behind` | 上游有更新，本地没改 | `check` 确认后 `upgrade <pack>` |

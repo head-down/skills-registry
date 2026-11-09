@@ -4,6 +4,8 @@
 - 只读与落盘：status 只写元数据目录下的 `status.json`；有项目上下文时全局与项目元数据目录各写一份，内容一致。绝不写中心仓、绝不联网。
 - 生命周期本票只产出 `clean` / `drifted` / `missing`：`state.json` 或其中某条记录缺失一律视为未部署 → `missing`，即使目录仍在盘上。其余七个词已在 `summary` 里保留计数位，后续票只补输入、不改契约。
 - drift 判定：按 `state.json` 的 `rendered_sha256` 比较逐文件 sha256（CRLF→LF 归一）；记录里没有哈希时退回中心仓源文件哈希；部署目录多出文件也算 drift。
+  `clean` 的基准是**上次部署记录**，不是中心仓当前内容：registry 更新后未 `sync` 仍判 `clean`，
+  那属于「有新内容可铺」，由 `sync` 的 `updated` 表达。两个命令回答两个问题，不互相覆盖。
 - 库存异常优先级：`declined` 静默并单独成表 → `zombie`（aliases.json 标 deleted）→ `shadowed`（项目站点同名副本遮蔽全局副本）→ `orphan`。被遮蔽的全局副本不进 `skills[]`，只进 `orphans[]` 与 `warnings[]`。
 - 撞名：同一 scope 内直接抛错退出 1；跨 scope 只有两类合法——项目站点遮蔽全局、活跃 fork 替换上游同名技能。同一全局站点上 public / vendor / local 重名按配置错误报错。
 - `aliases.json` 形状：`{ "schema_version": 1, "aliases": { "<旧名>": { "to": "<新名>" } | { "deleted": true } } }`。
@@ -20,7 +22,7 @@
 
 | 状态 | 含义 | 出口 |
 |---|---|---|
-| `clean` | 与中心仓渲染结果一致 | 无事 |
+| `clean` | 本地未改过（磁盘 = state.json 记录）；中心仓是否有新内容由 `sync` 的 updated 表达 | 无事 |
 | `drifted` | 部署副本被本地改过 | 要留：`fork` / `project` 直接 `collect`，只读来源用 `collect --to override`；不要了 → `restore` |
 | `missing` | 中心仓管着，站点上没有 | `sync` |
 | `behind` | 上游有更新，本地没改 | `check` 确认后 `upgrade <pack>` |
