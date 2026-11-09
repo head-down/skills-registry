@@ -4,6 +4,9 @@
 `{ for, reason, only_on, edits: [{ file, find, replace }] }`；只对 `public` / `vendor` 生效，
 `fork` / `project` 上出现记录是配置错误（status 退出 1）。同一 name 上覆盖层与 fork 同时存在同理硬错，不猜优先级。
 
+`only_on` 必须是 target 名数组，元素只接受 `codebuddy-global` 或 `project:<项目名>`；缺省或空数组表示全站点。
+写成字符串、元素非字符串、出现未知 target 一律报错退出 1——不允许退化成「全站点」，也不允许静默永不套用。
+
 渲染语义：逐条 edit 对目标文件做**字面串替换**，每条必须恰好命中一次；多条 edit 按数组顺序累加（可跨文件）。
 任一 edit 未命中或命中多次 → 整体失配，不产出任何渲染内容。读文件时 CRLF 归一为 LF，键是技能目录相对路径（`/` 分隔）。
 
