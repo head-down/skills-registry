@@ -1,0 +1,14 @@
+{
+  "adopted": {
+    "at": "2026-11-09",
+    "from": "intelligent-control-platform",
+    "why": "本仓定制版：默认串行、一票一提交落到 v20.4.0，遮蔽 vendor 同名技能"
+  },
+  "scope": "project",
+  "shadows": [
+    {
+      "name": "implement-spec",
+      "scope": "vendor"
+    }
+  ]
+}
