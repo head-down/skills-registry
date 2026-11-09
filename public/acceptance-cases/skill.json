@@ -1,0 +1,16 @@
+{
+  "scope": "public",
+  "targets": [
+    "codebuddy-global"
+  ],
+  "upstream": null,
+  "pinned": null,
+  "derived_from": "bmad-labs/skills#manual-testing",
+  "only_on": [],
+  "adopted": {
+    "from": "global-site（原 test-cases，2026-11-09 改名收编）",
+    "at": "2026-11-09",
+    "why": "从 bmad-labs/skills 的 manual-testing 改编并改名，作为通用验收用例技能分发；项目事实卡由各仓的项目定制版承载"
+  },
+  "shadows": null
+}
