@@ -45,3 +45,14 @@
 
 无覆盖层时 `source_sha256` 与 `rendered_sha256` 相同；正常部署把 `last_restore` 置空，`identical` 修补时保留。
 `last_clean_sync` 只在整轮无 blocked/失败且确实有写入（或此前没有记录）时更新。
+
+### 项目站点（T06 定稿）
+
+- 仓根有 `.skills.json` 才认作项目站点；缺了它 `sync` 完全跳过该仓，项目技能不会投。
+  最小内容：`{ "project": "<名>", "registry": "<中心仓路径>", "requires": [], "declined": [] }`。
+- `projects/<project>/` 下的技能按 `project` 名**自动认领**，不需要写进 `requires`。
+  写进去反而判 `blocked`「项目内同名硬冲突：项目自有技能与 mode: project 引用撞名」——引用的就是同一份，不是两份。
+- `requires[].mode = project` 只用于 `project_only` 的 `public` / `vendor` 技能（如 `teach-for-drill`）。
+- 站点元数据落在 `<仓>/.skills/`（`state.json` / `status.json` / `tmp`），投射产物在 `<仓>/.codebuddy/skills/`；
+  两者都只属本机，项目仓的 `.gitignore` 必须加 `.codebuddy/` 与 `.skills/`（只提交 `.skills.json`）。
+- 项目站点里手放的技能不进注册表就算 orphan；与全局同名则是「遮蔽」。要纳管走 `adopt --to projects/<project> --shadow`。
