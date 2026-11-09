@@ -7,7 +7,7 @@ import {
   readProjectManifest,
   readSnapshots,
   readState,
-  type SiteState,
+  writeStateFile,
   type StateSkill,
 } from "./local-files.js";
 import { readRegistry, type RegistrySkill } from "./registry.js";
@@ -480,14 +480,11 @@ function clearStateEntry(site: TargetSite): void {
   if (state === null) return;
   const skills: Record<string, StateSkill> = { ...state.skills };
   delete skills[site.name];
-  writeStateFile(site, state, skills);
-}
-
-function writeStateFile(site: TargetSite, state: SiteState, skills: Record<string, StateSkill>): void {
-  writeJsonFile(join(site.metaDir, "state.json"), {
-    schema_version: state.schema_version ?? 1,
+  // 与 deploy / collect 共用同一个写入口：schema 与兜底只存在一处。
+  writeStateFile(site.metaDir, {
+    schema_version: state.schema_version,
     site: state.site ?? site.id,
-    last_clean_sync: state.last_clean_sync ?? null,
+    last_clean_sync: state.last_clean_sync,
     skills,
   });
 }

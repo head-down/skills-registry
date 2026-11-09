@@ -2,11 +2,11 @@ import { cpSync, lstatSync, mkdirSync, rmSync, type Stats } from "node:fs";
 import { basename, isAbsolute, join } from "node:path";
 import { CliError } from "./errors.js";
 import { replaceDirectory } from "./fs-move.js";
-import { writeJsonFile } from "./json.js";
 import {
   readProjectManifest,
   readSnapshots,
   readState,
+  writeStateFile,
   type SnapshotRecord,
 } from "./local-files.js";
 import {
@@ -131,10 +131,11 @@ export function runRestore(options: RestoreOptions): RestoreRun {
 
   const restoredAt = now.toISOString();
   const lastRestore: LastRestore = { snapshot: source.label, at: restoredAt };
-  writeJsonFile(join(site.meta_dir, "state.json"), {
-    schema_version: state.schema_version ?? 1,
+  // state 只走唯一写入口：恢复只改这一条，其余原样。
+  writeStateFile(site.meta_dir, {
+    schema_version: state.schema_version,
     site: state.site ?? site.id,
-    last_clean_sync: state.last_clean_sync ?? null,
+    last_clean_sync: state.last_clean_sync,
     skills: { ...state.skills, [options.name]: { ...entry, last_restore: lastRestore } },
   });
 

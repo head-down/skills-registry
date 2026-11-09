@@ -12,11 +12,11 @@ import {
   renderOverride,
   type OverrideRecord,
 } from "./override.js";
+import { projectOwned } from "./ownership.js";
 import { readRegistry, type RegistryIndex, type RegistrySkill } from "./registry.js";
 import { resolveRegistryRoot, skipGit } from "./registry-root.js";
 import {
   findProjectRoot,
-  GLOBAL_TARGET,
   globalSite,
   isDirectory,
   loadConfig,
@@ -215,26 +215,12 @@ function collectibleSkill(
   entry: StateSkill,
 ): RegistrySkill | null {
   if (projectMode) {
-    if (!isProjectOwned(entry)) return null;
+    if (!projectOwned(index, name, entry)) return null;
     const skill = index.projectSkills.get(name);
     return skill === undefined ? null : skill;
   }
   const skill = index.byName.get(name);
   return skill !== undefined && skill.scope === "fork" ? skill : null;
-}
-
-/**
- * 无 origin 的旧记录交给 registry 判定；有 origin 时只有 project 才是项目自有。
- * origin 说自己是 project 但 target 不带 project: 前缀，说明这条记录不属于项目站点，
- * 宁可当引用拒绝，也不按错误记录改写 registry。
- */
-function isProjectOwned(entry: StateSkill): boolean {
-  const origin = entry.origin;
-  if (origin === null || typeof origin !== "object" || Array.isArray(origin)) return true;
-  const type = (origin as Record<string, unknown>).type;
-  if (typeof type !== "string") return true;
-  if (type !== "project") return false;
-  return typeof entry.target === "string" && entry.target.startsWith("project:");
 }
 
 function referenceMessage(index: RegistryIndex, name: string, projectMode: boolean): string {
@@ -334,7 +320,7 @@ function collectAsOverride(input: {
   // --all-sites 是显式放宽；重写已有记录时保留它原有的作用范围，除非再次显式指定。
   const onlyOn = options.allSites === true
     ? []
-    : existing?.only_on ?? [site.target ?? GLOBAL_TARGET];
+    : existing?.only_on ?? [site.target];
 
   const record: OverrideRecord = {
     path: `overrides/${name}/override.json`,

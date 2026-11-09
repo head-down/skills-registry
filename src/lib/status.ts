@@ -17,9 +17,8 @@ import { GLOBAL_TARGET, expandPath, findProjectRoot, globalSite, isDirectory, lo
 import { readRegistry, targetsGlobal, type RegistrySkill } from "./registry.js";
 import {
   assertOverrideScopes,
-  overrideAppliesOn,
+  expectedContent,
   readOverrides,
-  renderOverride,
   type OverrideDiagnostic,
   type OverrideRecord,
 } from "./override.js";
@@ -429,39 +428,36 @@ function buildSkillDocument(
   const deployed = existsSync(join(deployedDir, "SKILL.md"));
 
   const record = overrides.get(skill.name);
-  // 与 deploy.planSkill 同一条规则：覆盖层只套 public / vendor，项目 / fork 的同名技能不被它改写。
-  const render = record !== undefined
-    && (skill.scope === "public" || skill.scope === "vendor")
-    && overrideAppliesOn(record, site.target ?? GLOBAL_TARGET)
-    ? renderOverride(skill, record)
-    : null;
+  // 覆盖层适用判断与期望哈希只在 expectedContent 里算一次，与 deploy.planSkill 同一口径。
+  const expected = expectedContent(skill, site.target, overrides);
 
   // state 是部署事实的唯一权威：没有记录就视为未部署，内容碰巧一样也不算 clean。
   let status: Lifecycle = "missing";
   let driftFiles: string[] = [];
   if (deployed && entry !== undefined) {
+    const actual = hashDirectory(deployedDir);
     const recorded = entry.rendered_sha256;
-    // 无覆盖层时渲染内容就是源内容；有覆盖层时用渲染结果做兜底，避免把定制当成 drift。
-    const expected = recorded !== undefined && Object.keys(recorded).length > 0
+    // clean 的基准是「上次部署记录」：只回答本地有没有改过。
+    // 记录缺哈希时才退回当前期望；中心仓是否有新内容由 sync 判，不在状态词里表达。
+    const baseline = recorded !== undefined && Object.keys(recorded).length > 0
       ? recorded
-      : render !== null && render.ok
-        ? render.rendered_sha256
-        : hashDirectory(skill.dir);
-    driftFiles = diffHashes(expected, hashDirectory(deployedDir));
+      : expected.rendered_sha256;
+    driftFiles = diffHashes(baseline, actual);
     status = driftFiles.length === 0 ? "clean" : "drifted";
-  }
 
-  const diagnostics: OverrideDiagnostic[] = [];
-  if (render !== null && !render.ok) {
-    // 失配是阻断信号：不产出渲染内容、不判 clean，保留上一个已部署版本。
-    status = "override-stale";
-    driftFiles = [];
-    diagnostics.push(...render.diagnostics);
-  } else if (render !== null && render.ok && deployed && entry !== undefined) {
-    if (sameHashes(render.rendered_sha256, hashDirectory(deployedDir))) {
+    if (expected.diagnostics.length === 0 && expected.applied
+      && sameHashes(expected.rendered_sha256, actual)) {
       status = "overridden";
       driftFiles = [];
     }
+  }
+
+  const diagnostics: OverrideDiagnostic[] = [];
+  if (expected.diagnostics.length > 0) {
+    // 失配是阻断信号：不产出渲染内容、不判 clean，保留上一个已部署版本。
+    status = "override-stale";
+    driftFiles = [];
+    diagnostics.push(...expected.diagnostics);
   }
 
   const pack = skill.pack ?? skill.intent.upstream ?? null;

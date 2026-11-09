@@ -21,6 +21,7 @@ src/
 │   │                      shortHeadSha / requireCleanRegistry
 │   ├── home.ts            homeDir：HOME → USERPROFILE → os.homedir
 │   ├── registry.ts        中心仓五类来源扫描与按 name 建索引
+│   ├── ownership.ts       项目站点上「这条记录归谁」的判定（deploy / collect 共用）
 │   ├── local-files.ts     state.json / aliases.json / lock.json / .skills.json 读取
 │   ├── status.ts          只读盘点与 status.json 契约
 │   ├── override.ts        覆盖层记录读取与锚点渲染（见 `docs/contracts/override.md`）

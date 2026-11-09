@@ -12,6 +12,7 @@
 - `src/lib/override.ts` `readRecord`/`overrideAppliesOn` — 覆盖层记录校验与 `only_on` 作用域（sync 据此决定是否套用）
 - `src/lib/status.ts` `computeStatus` — 状态词与 orphan/shadowed/zombie 判定
 - `src/lib/binding.ts` `resolveRequires` — `.skills.json` 的 requires 解析
+- `src/lib/ownership.ts` `projectOwned`/`projectOwnedNames` — 项目站点归属判定（sync 冲突与 collect 可收性共用）
 - `src/lib/pack-upgrade.ts` `applyPackVersion` — 升级/回滚时 skill.json 的继承与重写
 
 ## Agent skills

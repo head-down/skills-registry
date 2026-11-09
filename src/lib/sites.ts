@@ -18,8 +18,8 @@ export interface Site {
   id: string;
   /** 人类可读标签：全局站点 / 项目 mine。 */
   label: string;
-  /** 该站点对应的 target 名；项目站点没有 target 名。 */
-  target: string | null;
+  /** 该站点对应的 target 名：全局是 codebuddy-global，项目是 project:<项目名>。 */
+  target: string;
   deploy_dir: string;
   meta_dir: string;
   project_root: string | null;

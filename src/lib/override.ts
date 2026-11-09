@@ -1,9 +1,9 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { CliError } from "./errors.js";
-import { hashBuffer } from "./hash.js";
+import { hashBuffer, hashDirectory } from "./hash.js";
 import { readJsonFile } from "./json.js";
-import type { RegistryIndex } from "./registry.js";
+import type { RegistryIndex, Scope } from "./registry.js";
 import { GLOBAL_TARGET, isDirectory } from "./sites.js";
 
 /**
@@ -118,6 +118,63 @@ export function assertOverrideScopes(overrides: Map<string, OverrideRecord>, ind
       );
     }
   }
+}
+
+export interface ExpectedContent {
+  /** 覆盖层是否参与本次期望：只在 public / vendor 且 only_on 命中时。 */
+  applied: boolean;
+  /** 源目录的逐文件哈希。 */
+  source_sha256: Record<string, string>;
+  /** 期望内容的逐文件哈希：覆盖层渲染成功时取渲染结果，否则等于源。 */
+  rendered_sha256: Record<string, string>;
+  /** 覆盖层渲染出的文件；无覆盖层或失配时为 null，表示直接复制源目录。 */
+  files: Map<string, Buffer> | null;
+  /** 覆盖层应生效但锚点失配时的诊断；正常情况下为空数组。 */
+  diagnostics: OverrideDiagnostic[];
+}
+
+/**
+ * 一个技能投射到某个 target 时的期望内容。
+ *
+ * 覆盖层适用判断、渲染与双向哈希只在这里算一次：deploy 与 status 共用，
+ * 避免两边各写一套「记录 → 渲染 → 源」的兜底顺序。
+ * 失配不产出内容（files 为 null），调用方据 diagnostics 判阻断。
+ */
+export function expectedContent(
+  skill: { name: string; dir: string; scope: Scope },
+  target: string,
+  overrides: Map<string, OverrideRecord>,
+): ExpectedContent {
+  const record = overrides.get(skill.name);
+  // 覆盖层只对 public / vendor 生效：项目 / fork 的同名技能是本仓自己的内容。
+  const applies = record !== undefined
+    && (skill.scope === "public" || skill.scope === "vendor")
+    && overrideAppliesOn(record, target);
+
+  if (!applies || record === undefined) {
+    const source = hashDirectory(skill.dir);
+    return { applied: false, source_sha256: source, rendered_sha256: source, files: null, diagnostics: [] };
+  }
+
+  const render = renderOverride(skill, record);
+  if (!render.ok) {
+    const source = hashDirectory(skill.dir);
+    return {
+      applied: true,
+      source_sha256: source,
+      rendered_sha256: source,
+      files: null,
+      diagnostics: render.diagnostics,
+    };
+  }
+
+  return {
+    applied: true,
+    source_sha256: render.source_sha256,
+    rendered_sha256: render.rendered_sha256,
+    files: render.files,
+    diagnostics: [],
+  };
 }
 
 /** 输入技能目录 + 覆盖层记录；成功给渲染内容与双哈希，失配给诊断且不给内容。 */

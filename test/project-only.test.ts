@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import {
   globalDeployDir,
   projectDeployDir,
+  projectMetaDir,
   readStatus,
   skillFiles,
   writeConfig,
@@ -130,5 +131,57 @@ test("excludes 声明的两个技能同项目引用：双方都判失效，一�
   assert.deepEqual(
     (project?.broken_ref ?? []).map((row) => row.name).sort(),
     ["teach", "teach-for-drill"],
+  );
+});
+test("项目站点首次投射记一次 clean sync，重复 sync 不改 state", (t) => {
+  const world = createWorld();
+  t.after(() => world.dispose());
+  writeConfig(world);
+
+  writeRegistrySkill(world, "public/teach", skillFiles("teach", {
+    scope: "public",
+    targets: [],
+    project_only: true,
+  }));
+  writeProjectManifest(world, {
+    project: "mine",
+    requires: [{ name: "teach", mode: "project" }],
+    declined: [],
+  });
+
+  assert.equal(world.run(["sync"], { cwd: world.project }).code, 0);
+
+  const statePath = join(projectMetaDir(world), "state.json");
+  const state = JSON.parse(readFileSync(statePath, "utf8")) as {
+    last_clean_sync: unknown;
+    skills: Record<string, { target?: string }>;
+  };
+  assert.ok(state.last_clean_sync, "有真实部署的轮次应记 clean sync");
+  assert.equal(state.skills.teach?.target, "project:mine");
+
+  const before = readFileSync(statePath, "utf8");
+  assert.equal(world.run(["sync"], { cwd: world.project }).code, 0);
+  assert.equal(readFileSync(statePath, "utf8"), before, "内容一致时不重写 state");
+});
+
+test("项目只有 mode: global 引用时不写空 state", (t) => {
+  const world = createWorld();
+  t.after(() => world.dispose());
+  writeConfig(world);
+
+  writeRegistrySkill(world, "public/shared", skillFiles("shared"));
+  assert.equal(world.run(["sync"]).code, 0, "先铺全局，让 mode: global 引用可解析");
+  writeProjectManifest(world, {
+    project: "mine",
+    requires: [{ name: "shared", mode: "global" }],
+    declined: [],
+  });
+
+  const result = world.run(["sync"], { cwd: world.project });
+  assert.equal(result.code, 0, result.stderr);
+  assert.equal(
+    existsSync(join(projectMetaDir(world), "state.json")),
+    false,
+    "零写入的项目不建 state",
   );
 });
