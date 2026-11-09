@@ -1,0 +1,14 @@
+{
+  "adopted": {
+    "at": "2026-11-09",
+    "from": "flowable-plus",
+    "why": "通用判据已进 public，这里只补本仓专项（引擎断言、方言差异、测试去留）"
+  },
+  "scope": "project",
+  "shadows": [
+    {
+      "name": "acceptance-cases",
+      "scope": "public"
+    }
+  ]
+}
