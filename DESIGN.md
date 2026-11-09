@@ -148,6 +148,7 @@ skills-registry/
 
 - `targets: []` 表示不铺全局（v1 的 `exclusions` 归宿）。
 - `project_only: true` 表示**只投项目站点、永不进全局**；与 `targets` 同时列 `codebuddy-global` 是硬错（读注册表即退出 1，不猜哪个算数）。`teach` 用它：课程工作区建在当前目录，铺全局会把所有课程堆到一处。
+- `excludes: ["<name>"]` 表示同一项目站点上两个技能互斥：项目同时声明两者时双方都判 `broken-ref`，一份都不投，不猜该留哪份。`teach` 与 `teach-for-drill` 用它。
 - `shadows` 只在 `adopt --shadow` 时写。
 - `adopted.why` 一句话落盘判定理由，看板直接显示，不需要每次重新纠结。
 - 需要解释的字段用 `_note`（JSON 没有注释）。

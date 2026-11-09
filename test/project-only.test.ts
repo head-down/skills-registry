@@ -92,3 +92,43 @@ test("mode: global 引用 project_only 技能：判引用失效并给出改法",
   assert.deepEqual(project?.requires, [{ name: "teach", mode: "global", resolved: false }]);
   assert.deepEqual(project?.broken_ref, [{ name: "teach", alias_candidates: [] }]);
 });
+
+test("excludes 声明的两个技能同项目引用：双方都判失效，一份都不投", (t) => {
+  const world = createWorld();
+  t.after(() => world.dispose());
+  writeConfig(world);
+
+  writeRegistrySkill(world, "public/teach", skillFiles("teach", {
+    scope: "public",
+    targets: [],
+    project_only: true,
+    excludes: ["teach-for-drill"],
+  }));
+  writeRegistrySkill(world, "public/teach-for-drill", skillFiles("teach-for-drill", {
+    scope: "public",
+    targets: [],
+    project_only: true,
+    excludes: ["teach"],
+  }));
+  writeProjectManifest(world, {
+    project: "mine",
+    requires: [
+      { name: "teach", mode: "project" },
+      { name: "teach-for-drill", mode: "project" },
+    ],
+    declined: [],
+  });
+
+  const result = world.run(["sync"], { cwd: world.project });
+  assert.equal(result.code, 1);
+  assert.match(result.stdout + result.stderr, /互斥/);
+  assert.equal(existsSync(join(projectDeployDir(world), "teach")), false, "互斥时不得投其中一份");
+  assert.equal(existsSync(join(projectDeployDir(world), "teach-for-drill")), false);
+
+  assert.equal(world.run(["status"], { cwd: world.project }).code, 0);
+  const project = projectRow(world);
+  assert.deepEqual(
+    (project?.broken_ref ?? []).map((row) => row.name).sort(),
+    ["teach", "teach-for-drill"],
+  );
+});

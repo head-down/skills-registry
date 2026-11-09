@@ -12,6 +12,8 @@ export interface SkillIntent {
   targets?: string[];
   /** 只投项目站点，永不进全局。与 targets 含全局站点同时出现是硬错。 */
   project_only?: boolean;
+  /** 与本技能互斥的技能名：同一项目站点上只允许出现其中一个。 */
+  excludes?: string[];
   upstream?: string;
   pinned?: string;
   derived_from?: unknown;
@@ -210,6 +212,9 @@ function readIntent(dir: string, name: string): SkillIntent {
       throw new CliError(`技能 ${name} 的 skill.json project_only 必须是布尔值`);
     }
     intent.project_only = raw.project_only;
+  }
+  if (Array.isArray(raw.excludes)) {
+    intent.excludes = raw.excludes.filter((item): item is string => typeof item === "string");
   }
   if (typeof raw.upstream === "string") intent.upstream = raw.upstream;
   if (typeof raw.pinned === "string") intent.pinned = raw.pinned;

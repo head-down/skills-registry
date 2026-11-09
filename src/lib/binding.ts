@@ -114,6 +114,29 @@ export function resolveRequires(
     });
   }
 
+  // 互斥声明：同一个项目站点上两份只能来一份（例如 teach 与 teach-for-drill）。
+  // 双方都判失效：不猜哪份算数，也不悄悄留一份。
+  const projectEntries = new Map(
+    out.filter((entry) => entry.skill !== null && entry.mode === "project")
+      .map((entry) => [entry.name, entry]),
+  );
+  for (const entry of projectEntries.values()) {
+    const excludes = entry.skill?.intent.excludes ?? [];
+    for (const other of excludes) {
+      const peer = projectEntries.get(other);
+      if (peer === undefined || peer === entry) continue;
+      const reason = `${entry.name} 与 ${other} 互斥：一个项目只能装其中一个`;
+      entry.broken = true;
+      entry.skill = null;
+      entry.resolved = false;
+      entry.reason = reason;
+      peer.broken = true;
+      peer.skill = null;
+      peer.resolved = false;
+      peer.reason = reason;
+    }
+  }
+
   return out;
 }
 

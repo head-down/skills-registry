@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { cpSync, existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { CliError } from "./errors.js";
 import { runGit, runGitBuffer, shortHeadSha, tryGit } from "./git.js";
@@ -334,6 +334,13 @@ function copyIntoVendor(
   mkdirSync(vendorPack, { recursive: true });
   for (const skill of subset) {
     const target = join(vendorPack, skill);
+    // skill.json 是中心仓自己的意图（scope / project_only / excludes），不是上游内容。
+    // 整包替换时原样搬回，否则一次 upgrade 就会把 project_only 洗成「铺全局」。
+    const metaPath = join(target, "skill.json");
+    const intent = existsSync(metaPath) ? readFileSync(metaPath) : null;
+    const restoreIntent = (): void => {
+      if (intent !== null) writeFileSync(metaPath, intent);
+    };
     rmSync(target, { recursive: true, force: true });
     if (content.files !== null) {
       const prefix = `${skill}/`;
@@ -343,12 +350,14 @@ function copyIntoVendor(
         mkdirSync(dirname(file), { recursive: true });
         writeFileSync(file, bytes);
       }
+      restoreIntent();
       changed += 1;
       continue;
     }
     const source = dirs?.get(skill);
     if (source === undefined) continue;
     cpSync(source, target, { recursive: true });
+    restoreIntent();
     changed += 1;
   }
   return changed;
