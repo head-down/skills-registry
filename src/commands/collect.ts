@@ -6,7 +6,7 @@ import { homeDir } from "../lib/home.js";
 import { stringifyJson } from "../lib/json.js";
 
 const FLAGS: FlagSpec = {
-  booleans: ["project", "json", "dry-run", "replace"],
+  booleans: ["project", "json", "dry-run", "replace", "all-sites"],
   strings: ["to", "reason"],
 };
 
@@ -25,8 +25,10 @@ export const command: Command = {
       throw new UsageError(`--to 只接受 override（当前：${String(to)}）`);
     }
     const reason = typeof flags.reason === "string" ? flags.reason : undefined;
-    if (to !== "override" && (reason !== undefined || flags["dry-run"] === true || flags.replace === true)) {
-      throw new UsageError("--reason / --dry-run / --replace 只和 --to override 一起用");
+    if (to !== "override"
+      && (reason !== undefined || flags["dry-run"] === true || flags.replace === true
+        || flags["all-sites"] === true)) {
+      throw new UsageError("--reason / --dry-run / --replace / --all-sites 只和 --to override 一起用");
     }
     if (to === "override" && positionals.length === 0) {
       throw new UsageError("collect --to override 需要技能名：skills collect <name> --to override --reason <理由>");
@@ -41,6 +43,7 @@ export const command: Command = {
       reason,
       replace: flags.replace === true,
       dryRun: flags["dry-run"] === true,
+      allSites: flags["all-sites"] === true,
     });
 
     for (const line of run.warnings) process.stderr.write(`${line}\n`);

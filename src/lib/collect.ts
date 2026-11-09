@@ -16,6 +16,7 @@ import { readRegistry, type RegistryIndex, type RegistrySkill } from "./registry
 import { resolveRegistryRoot, skipGit } from "./registry-root.js";
 import {
   findProjectRoot,
+  GLOBAL_TARGET,
   globalSite,
   isDirectory,
   loadConfig,
@@ -36,6 +37,8 @@ export interface CollectOptions {
   reason?: string;
   /** 已有覆盖层时显式允许重写。 */
   replace?: boolean;
+  /** 新建覆盖层时显式作用于所有站点；缺省只作用于当前站点。 */
+  allSites?: boolean;
   /** 只推导并打印编辑，不写盘、不提交。 */
   dryRun?: boolean;
 }
@@ -288,7 +291,7 @@ function collectAsOverride(input: {
   }
   const reason = options.reason?.trim() ?? "";
   if (reason.length === 0) {
-    throw new CliError("collect --to override 需要 --reason：覆盖层会对所有项目生效，理由必须落盘");
+    throw new CliError("collect --to override 需要 --reason：覆盖层会改变分发内容，理由必须落盘");
   }
 
   const skill = index.byName.get(name);
@@ -327,11 +330,17 @@ function collectAsOverride(input: {
     ].join("\n"));
   }
 
+  // 缺省只作用于当前站点：从一个站点的部署副本反推的改动，默认不该扩散到所有项目。
+  // --all-sites 是显式放宽；重写已有记录时保留它原有的作用范围，除非再次显式指定。
+  const onlyOn = options.allSites === true
+    ? []
+    : existing?.only_on ?? [site.target ?? GLOBAL_TARGET];
+
   const record: OverrideRecord = {
     path: `overrides/${name}/override.json`,
     for: registryRelative(registryRoot, skill.dir),
     reason,
-    only_on: existing?.only_on ?? [],
+    only_on: onlyOn,
     edits: derived.edits,
   };
   assertOverrideScopes(new Map([...overrides, [name, record]]), index);
@@ -348,7 +357,7 @@ function collectAsOverride(input: {
         mode: "override",
         dry_run: true,
         collected: [],
-        override: { name, target: record.path, edits: record.edits },
+        override: { name, target: record.path, only_on: record.only_on, edits: record.edits },
       },
     };
   }
@@ -390,7 +399,9 @@ function collectAsOverride(input: {
     warnings: [],
     human: [
       `${site.label}把 ${name} 的 ${record.edits.length} 处改动收成覆盖层 ${record.path}  commit ${sha}`,
-      "下次 sync 对所有站点生效；项目专属改动请走 fork --project。",
+      record.only_on.length === 0
+        ? "下次 sync 对所有站点生效；项目专属改动请走 fork --project。"
+        : `下次 sync 只对 ${record.only_on.join("、")} 生效；要全站点请重跑并加 --all-sites。`,
     ].join("\n"),
     doc: {
       schema_version: 1,
@@ -435,6 +446,7 @@ function previewOverride(site: Site, name: string, record: OverrideRecord): stri
   const lines = [
     `${site.label}${name} 可收成覆盖层：${record.edits.length} 处编辑（--dry-run，未写盘）`,
     `  目标：${record.path}`,
+    `  范围：${record.only_on.length === 0 ? "所有站点" : record.only_on.join("、")}`,
   ];
   for (const edit of record.edits) {
     const find = edit.find.replace(/\r?\n/gu, "⏎");

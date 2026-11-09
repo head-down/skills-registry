@@ -4,7 +4,7 @@ import { CliError } from "./errors.js";
 import { hashBuffer } from "./hash.js";
 import { readJsonFile } from "./json.js";
 import type { RegistryIndex } from "./registry.js";
-import { isDirectory } from "./sites.js";
+import { GLOBAL_TARGET, isDirectory } from "./sites.js";
 
 /**
  * 覆盖层：声明式锚点串替换。
@@ -229,11 +229,35 @@ function readRecord(path: string, relative: string): OverrideRecord {
     path: relative,
     for: typeof raw.for === "string" ? raw.for : null,
     reason: typeof raw.reason === "string" ? raw.reason : null,
-    only_on: Array.isArray(raw.only_on)
-      ? raw.only_on.filter((item): item is string => typeof item === "string")
-      : [],
+    only_on: parseOnlyOn(raw.only_on, relative),
     edits,
   };
+}
+
+/**
+ * only_on 只接受已知 target 名的数组：缺省表示全站点，但类型或名字写错必须报错。
+ *
+ * 过去非数组会被当成空数组——把 `"project:mine"` 写成字符串就静默升级成全站点生效；
+ * 反过来拼错名字又会静默永不生效。两种都必须当场报错，不能靠 status 显示 clean 掩过去。
+ */
+function parseOnlyOn(value: unknown, relative: string): string[] {
+  if (value === undefined) return [];
+  if (!Array.isArray(value)) {
+    throw new CliError(`${relative} 的 only_on 必须是 target 名数组（当前是 ${typeof value}）`);
+  }
+  return value.map((item, index) => {
+    const label = `${relative} 的 only_on 第 ${index + 1} 项`;
+    if (typeof item !== "string" || item.trim().length === 0) {
+      throw new CliError(`${label} 必须是 target 名`);
+    }
+    const projectTarget = item.startsWith("project:") && item.length > "project:".length;
+    if (item !== GLOBAL_TARGET && !projectTarget) {
+      throw new CliError(
+        `${label} 不是已知 target：${item}（只接受 ${GLOBAL_TARGET} 或 project:<项目名>）`,
+      );
+    }
+    return item;
+  });
 }
 
 interface SkillFile {

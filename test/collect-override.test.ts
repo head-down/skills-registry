@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import {
+  globalDeployDir,
   projectDeployDir,
   readStatus,
   skillFiles,
@@ -103,7 +104,7 @@ test("collect --to override：把项目里的文本改动收成覆盖层，sync 
   };
   assert.equal(record.for, "vendor/acme/demo");
   assert.equal(record.reason, "收尾走个人规范版");
-  assert.deepEqual(record.only_on, []);
+  assert.deepEqual(record.only_on, ["project:mine"], "缺省只作用于收编时的站点");
   assert.equal(record.edits.length, 1);
   assert.equal(record.edits[0]?.file, "SKILL.md");
   assert.match(record.edits[0]?.find ?? "", /正文。/);
@@ -184,4 +185,38 @@ test("已有覆盖层时要求 --replace", (t) => {
   const record = JSON.parse(readFileSync(overridePath(world), "utf8")) as { reason: string; edits: { replace: string }[] };
   assert.equal(record.reason, "第二版");
   assert.match(record.edits[0]?.replace ?? "", /改二/u);
+});
+
+test("collect --to override：--all-sites 显式放宽到所有站点", (t) => {
+  const world = projectWorld();
+  t.after(() => world.dispose());
+
+  editDeployed(world, "正文（改）。\n");
+  const result = world.run(
+    ["collect", "demo", "--to", "override", "--reason", "全站收编", "--all-sites", "--project"],
+    { cwd: world.project },
+  );
+  assert.equal(result.code, 0, result.stderr);
+  const record = JSON.parse(readFileSync(overridePath(world), "utf8")) as { only_on: string[] };
+  assert.deepEqual(record.only_on, []);
+  assert.match(result.stdout, /对所有站点生效/);
+});
+
+test("collect --to override：全局站点收编默认只写 codebuddy-global", (t) => {
+  const world = projectWorld();
+  t.after(() => world.dispose());
+
+  writeFileSync(
+    join(globalDeployDir(world), "demo", "SKILL.md"),
+    "---\nname: demo\ndescription: demo 测试技能\n---\n\n全局正文（改）。\n",
+  );
+
+  const result = world.run(
+    ["collect", "demo", "--to", "override", "--reason", "全局收编"],
+    { cwd: world.project },
+  );
+  assert.equal(result.code, 0, result.stderr);
+  const record = JSON.parse(readFileSync(overridePath(world), "utf8")) as { only_on: string[] };
+  assert.deepEqual(record.only_on, ["codebuddy-global"]);
+  assert.match(result.stdout, /codebuddy-global/);
 });

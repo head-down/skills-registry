@@ -204,7 +204,7 @@ test("only_on 不含当前站点：不套用、不判 stale", (t) => {
   );
   writeRegistrySkill(world, "public/home-only", source);
   writeOverride(world, "home-only", {
-    only_on: ["work-laptop"],
+    only_on: ["project:work"],
     edits: [{ file: "SKILL.md", find: ANCHOR, replace: "替换后。" }],
   });
   deploySkill(globalDeployDir(world), "home-only", source);
@@ -337,4 +337,34 @@ test("覆盖层不作用于项目技能：项目自有同名技能原样投射",
   const deployed = readFileSync(join(projectDeployDir(world), "implement", "SKILL.md"), "utf8");
   assert.match(deployed, /本仓定制的收尾步骤/);
   assert.doesNotMatch(deployed, /my-code-review/);
+});
+
+test("only_on 写成字符串：报错退出 1，不再静默变成全站点", (t) => {
+  const world = createWorld();
+  t.after(() => world.dispose());
+  writeConfig(world);
+  writeOverride(world, "implement", {
+    only_on: "project:mine",
+    edits: [{ file: "SKILL.md", find: "/code-review", replace: "/my-code-review" }],
+  });
+
+  const result = world.run(["status"]);
+
+  assert.equal(result.code, 1);
+  assert.match(result.stderr, /only_on 必须是 target 名数组/u);
+});
+
+test("only_on 里有未知 target：报错退出 1，不静默失效", (t) => {
+  const world = createWorld();
+  t.after(() => world.dispose());
+  writeConfig(world);
+  writeOverride(world, "implement", {
+    only_on: ["codebuddy-global", "work-laptop"],
+    edits: [{ file: "SKILL.md", find: "/code-review", replace: "/my-code-review" }],
+  });
+
+  const result = world.run(["status"]);
+
+  assert.equal(result.code, 1);
+  assert.match(result.stderr, /不是已知 target：work-laptop/u);
 });
