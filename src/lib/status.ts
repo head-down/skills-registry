@@ -429,7 +429,10 @@ function buildSkillDocument(
   const deployed = existsSync(join(deployedDir, "SKILL.md"));
 
   const record = overrides.get(skill.name);
-  const render = record !== undefined && overrideAppliesOn(record, site.target ?? GLOBAL_TARGET)
+  // 与 deploy.planSkill 同一条规则：覆盖层只套 public / vendor，项目 / fork 的同名技能不被它改写。
+  const render = record !== undefined
+    && (skill.scope === "public" || skill.scope === "vendor")
+    && overrideAppliesOn(record, site.target ?? GLOBAL_TARGET)
     ? renderOverride(skill, record)
     : null;
 

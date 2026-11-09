@@ -328,7 +328,11 @@ export function planSkill(
     rendered: null,
   });
 
-  const applies = record !== undefined && overrideAppliesOn(record, targetName);
+  // 覆盖层只对 public / vendor 生效（T03 定稿）。项目 / fork 里的同名技能是本仓自己的内容，
+  // 拿为上游正文写的锚点去套它，只会把自定义版判成「失配」并整条不投。
+  const applies = record !== undefined
+    && (skill.scope === "public" || skill.scope === "vendor")
+    && overrideAppliesOn(record, targetName);
   const render = record !== undefined && applies ? renderOverride(skill, record) : null;
   if (render !== null && !render.ok) {
     const detail = render.diagnostics.map((entry) => entry.message).join("；");

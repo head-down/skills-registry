@@ -5,6 +5,7 @@ import { test } from "node:test";
 import {
   deploySkill,
   globalDeployDir,
+  projectDeployDir,
   readStatus,
   skillFiles,
   writeConfig,
@@ -306,4 +307,34 @@ test("覆盖层只改写命中的文件：二进制附件按原字节投射", (t
   const status = world.run(["status"]);
   assert.equal(status.code, 0, status.stderr);
   assert.equal(skillEntry(readStatus(world), "binskill")?.status, "overridden");
+});
+
+test("覆盖层不作用于项目技能：项目自有同名技能原样投射", (t) => {
+  const world = createWorld();
+  t.after(() => world.dispose());
+  writeConfig(world);
+
+  writeRegistrySkill(world, "vendor/matt-pocock/implement", skillFiles(
+    "implement",
+    { scope: "vendor", targets: ["codebuddy-global"], upstream: "matt-pocock", pinned: "v1.3.2" },
+    `收尾：${ANCHOR}\n`,
+  ));
+  writeOverride(world, "implement", {
+    for: "vendor/matt-pocock/implement",
+    edits: [{ file: "SKILL.md", find: "/code-review", replace: "/my-code-review" }],
+  });
+
+  // 项目自有的同名技能是另一份正文，里面没有那句上游锚点。
+  writeRegistrySkill(world, "projects/mine/implement", skillFiles(
+    "implement",
+    { scope: "project", shadows: [{ name: "implement", scope: "vendor" }] },
+    "本仓定制的收尾步骤，锚点与上游不同。\n",
+  ));
+  writeProjectManifest(world, { project: "mine", requires: [], declined: [] });
+
+  const result = world.run(["sync"], { cwd: world.project });
+  assert.equal(result.code, 0, result.stdout + result.stderr);
+  const deployed = readFileSync(join(projectDeployDir(world), "implement", "SKILL.md"), "utf8");
+  assert.match(deployed, /本仓定制的收尾步骤/);
+  assert.doesNotMatch(deployed, /my-code-review/);
 });
