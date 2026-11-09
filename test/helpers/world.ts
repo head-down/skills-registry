@@ -119,11 +119,20 @@ export function createWorld(): World {
   commitAll(upstream, "feat: demo v1.1.0");
   git(upstream, ["tag", "v1.1.0"]);
 
+  // 测试里绝不能弹凭据窗口：夹具用 https://github.com/acme/skills 这个不存在的仓，
+  // 系统级 credential.helper（Git Credential Manager）会为它反复弹 GUI，且弹了也永远成功不了。
+  // GIT_CONFIG_* 的优先级最高，把 credential.helper 置空即清空 helper 列表；
+  // 再叠加 GIT_TERMINAL_PROMPT=0 与 GCM_INTERACTIVE=never，git 只能立即失败。
   const env = (extra: NodeJS.ProcessEnv = {}): NodeJS.ProcessEnv => ({
     ...process.env,
     HOME: home,
     USERPROFILE: home,
     SKILLS_REPO_ROOT: REPO_ROOT,
+    GIT_TERMINAL_PROMPT: "0",
+    GCM_INTERACTIVE: "never",
+    GIT_CONFIG_COUNT: "1",
+    GIT_CONFIG_KEY_0: "credential.helper",
+    GIT_CONFIG_VALUE_0: "",
     ...extra,
   });
 

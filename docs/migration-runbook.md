@@ -515,7 +515,9 @@ DESIGN §16 剩的五项都是「真机演练」，这次一次做完。骨架�
 
 演练里撞到一个新缺陷，单独记了单：**`collect --to override` 在 CRLF 部署副本上必然拒绝**（渲染按 LF 回放，逐字节比对不过），见 `.scratch/issue-15-collect-override-crlf.md`。同一份副本转成 LF 再收编就成功，所以不是锚点推导的问题。
 
-**测试与网络的坑**：`npm test` 里那几条覆盖层测试会真的去连 `https://github.com/acme/skills`（夹具里的假上游）。GitHub 通的时候它秒回 404，测试全过；GitHub 超时的时候每条要等 20 秒，而且 `git ls-remote` 的孙进程会拖住临时 registry，让 `dispose()` 报 `EBUSY: rmdir …registry` —— 看起来像测试挂了，其实是网络。判定办法：断网复跑，`201/201` 通过就与代码无关（这一点今天实测过）。所以推之前先确认 GitHub 连得上，连不上就别推。
+**测试与网络的坑**：`npm test` 里那几条覆盖层测试会真的去连 `https://github.com/acme/skills`（夹具里的假上游）。GitHub 通的时候它秒回 404；不通时每条要等 20 秒，`git ls-remote` 的孙进程还会拖住临时 registry，让 `dispose()` 报 `EBUSY`/`EPERM: rmdir …`——看起来像测试挂了，其实是网络。
+
+2026-11-09 修掉了根因：夹具用户名下的 `HOME` 被隔离后读不到 `~/.gitconfig`，系统级 `credential.helper=manager-core` 就会接管，为这个不存在的仓反复弹 GitHub 登录窗（一次 `sync` 的探测是 2 条 `ls-remote`，窗口越堆越多）。`test/helpers/world.ts` 的 `env()` 现在统一注入 `GIT_TERMINAL_PROMPT=0`、`GCM_INTERACTIVE=never`，并用 `GIT_CONFIG_COUNT=1 / credential.helper=` 清空 helper 列表，网络失败在 1 秒内返回，不弹窗、不挂临时目录。实测 `208/208` 通过，全量 21 秒。
 
 另一个过程教训：**演练目录不能放在被纳管的项目里**。第一次把沙箱建在 `mine/.scratch/` 下，CLI 顺着祖先找到 `mine/.skills.json`，把 `teach` 真投到了 `mine/.codebuddy/skills`（内容与原来逐字相同，只是多了一份快照、`deployed_at` 变了）。已删掉快照与 `tmp`，真实站点 `status` 仍 clean。演练一律放 `%TEMP%`。
 
