@@ -9,7 +9,9 @@ The user has asked you to teach them something. This is a stateful request - the
 
 ## Teaching Workspace
 
-Treat the current directory as a teaching workspace. The state of their learning is captured in this directory in several files:
+**工作区根 = 仓库根**（本技能文件位于 `.codebuddy/skills/teach-for-drill/`，只放 `SKILL.md` 与四份 `*-FORMAT.md`；其余一切都在仓库根）。下文所有相对路径（`MISSION.md` / `lessons/` / `assets/` / `check-all.sh` …）一律相对仓库根，不要在全盘或 `.codebuddy/` 下搜索工作区。
+
+Treat the repository root as the teaching workspace. The state of their learning is captured there in several files:
 
 - `MISSION.md`: A document capturing the _reason_ the user is interested in the topic. This should be used to ground all teaching. Use the format in [MISSION-FORMAT.md](./MISSION-FORMAT.md).
 - `./reference/*.html`: A directory of reference materials. These are the compressed learnings from the lessons - cheat sheets, reference algorithms, syntax, yoga poses, glossaries. They are the raw units of learning. They should be beautiful documents which print out well, and are designed for quick reference.
