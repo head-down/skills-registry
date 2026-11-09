@@ -9,6 +9,7 @@
 
 - `src/lib/registry.ts` `readRegistry` — 扫五类 scope、解析 skill.json（字段白名单在此）
 - `src/lib/deploy.ts` `planSkill`/`runSync` — 投到哪个站点、同名冲突、覆盖层套用
+- `src/lib/override.ts` `readRecord`/`overrideAppliesOn` — 覆盖层记录校验与 `only_on` 作用域（sync 据此决定是否套用）
 - `src/lib/status.ts` `computeStatus` — 状态词与 orphan/shadowed/zombie 判定
 - `src/lib/binding.ts` `resolveRequires` — `.skills.json` 的 requires 解析
 - `src/lib/pack-upgrade.ts` `applyPackVersion` — 升级/回滚时 skill.json 的继承与重写
