@@ -1,0 +1,18 @@
+{
+  "adopted": {
+    "at": "2026-11-09",
+    "from": "intelligent-control-platform",
+    "why": "通用判据已进 public，这里只补本仓专项（真机对拍、单测去留、精度口径）"
+  },
+  "scope": "project",
+  "shadows": [
+    {
+      "name": "acceptance-cases",
+      "scope": "public"
+    },
+    {
+      "name": "acceptance-cases",
+      "scope": "project"
+    }
+  ]
+}
