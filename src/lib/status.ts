@@ -1,4 +1,4 @@
-import { existsSync, readdirSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { basename, join } from "node:path";
 import { brokenRefs, resolveRequires } from "./binding.js";
 import { CliError } from "./errors.js";
@@ -13,8 +13,8 @@ import {
   type SnapshotRecord,
 } from "./local-files.js";
 import { compareKeys } from "./order.js";
-import { GLOBAL_TARGET, expandPath, findProjectRoot, globalSite, isDirectory, loadConfig, projectSite, type Site } from "./sites.js";
-import { readRegistry, targetsGlobal, type RegistrySkill } from "./registry.js";
+import { GLOBAL_TARGET, expandPath, findProjectRoot, globalSite, loadConfig, projectSite, type Site } from "./sites.js";
+import { readRegistry, skillDirectories, targetsGlobal, type RegistrySkill } from "./registry.js";
 import {
   assertOverrideScopes,
   expectedContent,
@@ -74,6 +74,8 @@ export interface OrphanDocument {
   name: string;
   site: string;
   kind: AnomalyKind;
+  /** 这条异常的人读解释：分类时就写好，看板直接渲染，不再反查 warnings[]。 */
+  message: string;
 }
 
 export interface DeclinedDocument {
@@ -217,74 +219,44 @@ export function computeStatus(options: { cwd: string; home: string }): StatusRun
   }
   for (const name of brokenNames) declaredProject.add(name);
 
-  // 遮蔽只算「没被声明过的同名副本」：mode: global 声明之下还留一份才算遮蔽。
-  const shadowedNames = project === null
-    ? []
-    : [...projectNames]
-      .filter((name) => globalNames.has(name) && !isDeleted(name) && !declaredProject.has(name))
-      .sort();
-
-  const anomalies: OrphanDocument[] = [];
-
-  // zombie 优先：名字已在 aliases.json 标删除，盘上还在就是死名。
-  for (const name of [...globalNames].sort()) {
-    if (!declinedNames.has(name) && isDeleted(name)) {
-      anomalies.push({ kind: "zombie", name, site: "global" });
-    }
-  }
-  if (project !== null) {
-    for (const name of [...projectNames].sort()) {
-      if (!declinedNames.has(name) && isDeleted(name)) {
-        anomalies.push({ kind: "zombie", name, site: project.id });
-      }
-    }
-  }
-
-  // 遮蔽链：全局那份是异常，项目副本是遮蔽者；逐层打印。
-  for (const name of shadowedNames) {
-    anomalies.push({ kind: "shadowed", name, site: "global" });
-    const message = `项目 ${project?.id ?? ""} 的 ${name} 遮蔽全局 ${name}`;
-    warnings.push({ code: "shadowed-copy", site: project?.id ?? "global", name, message });
-    warningLines.push(`警告：${message}`);
-  }
-
-  const zombieSites = new Set(
-    anomalies.filter((entry) => entry.kind === "zombie").map((entry) => `${entry.site}|${entry.name}`),
-  );
-
   const expectedGlobal = new Set(
     [...index.byName.values()]
       .filter((skill) => targetsGlobal(skill, GLOBAL_TARGET))
       .map((skill) => skill.name),
   );
-  const expectedProject = declaredProject;
-  const shadowedSet = new Set(shadowedNames);
 
-  // 普通 orphan：站点上有、没有任何记录管它。按站点一行计数，不逐条点名。
-  for (const name of [...globalNames].sort()) {
-    if (declinedNames.has(name)) continue;
-    if (expectedGlobal.has(name) || shadowedSet.has(name) || zombieSites.has(`global|${name}`)) continue;
-    anomalies.push({ kind: "orphan", name, site: "global" });
-  }
-  if (project !== null) {
-    for (const name of [...projectNames].sort()) {
-      if (declinedNames.has(name)) continue;
-      if (expectedProject.has(name) || shadowedSet.has(name) || zombieSites.has(`${project.id}|${name}`)) continue;
-      anomalies.push({ kind: "orphan", name, site: project.id });
-    }
-  }
+  // 站点上的每个名字只判一次：结论自带理由与来源，下游全部从这批结论投影。
+  const verdicts = classifySites({
+    globalId: "global",
+    projectId: project?.id ?? null,
+    globalNames,
+    projectNames,
+    expectedGlobal,
+    declaredProject,
+    declined: declinedNames,
+    isDeleted,
+  });
 
-  for (const anomaly of anomalies) {
-    if (anomaly.kind !== "zombie") continue;
-    const label = anomaly.site === "global" ? "全局站点" : `项目 ${anomaly.site} `;
-    const message = `${label}的 ${anomaly.name} 已被 aliases.json 标记删除（zombie）`;
-    warnings.push({ code: "zombie", site: anomaly.site, name: anomaly.name, message });
-    warningLines.push(`警告：${message}`);
+  const anomalies: OrphanDocument[] = verdicts
+    .filter((entry): entry is SiteVerdict & { kind: AnomalyKind; message: string } => (
+      entry.kind === "orphan" || entry.kind === "zombie" || entry.kind === "shadowed"
+    ))
+    .map((entry) => ({ kind: entry.kind, name: entry.name, site: entry.site, message: entry.message }));
+
+  for (const entry of verdicts) {
+    if (entry.code === null || entry.message === null) continue;
+    warnings.push({ code: entry.code, site: entry.warningSite, name: entry.name, message: entry.message });
+    warningLines.push(`警告：${entry.message}`);
   }
 
   const zombieNames = new Set(
-    anomalies.filter((entry) => entry.kind === "zombie").map((entry) => entry.name),
+    verdicts.filter((entry) => entry.kind === "zombie").map((entry) => entry.name),
   );
+  const shadowedNames = verdicts
+    .filter((entry) => entry.kind === "shadowed")
+    .map((entry) => entry.name)
+    .sort();
+  const shadowedSet = new Set(shadowedNames);
 
   const globalBuilt: BuiltSkill[] = [];
   for (const name of [...expectedGlobal].sort()) {
@@ -298,7 +270,7 @@ export function computeStatus(options: { cwd: string; home: string }): StatusRun
   const projectBuilt: BuiltSkill[] = [];
   const brokenBuilt: SkillDocument[] = [];
   if (project !== null) {
-    for (const name of [...expectedProject].sort()) {
+    for (const name of [...declaredProject].sort()) {
       if (zombieNames.has(name)) continue;
       if (brokenNames.has(name)) {
         brokenBuilt.push(brokenSkillDocument(name, project.id));
@@ -600,14 +572,126 @@ function skillLines(entry: BuiltSkill): string[] {
   return lines;
 }
 
-function scanSkillNames(deployDir: string): Set<string> {
-  const names = new Set<string>();
-  if (!isDirectory(deployDir)) return names;
-  for (const entry of readdirSync(deployDir, { withFileTypes: true })) {
-    if (!entry.isDirectory()) continue;
-    if (existsSync(join(deployDir, entry.name, "SKILL.md"))) names.add(entry.name);
+
+/** 一个（站点, 名字）的最终结论：先命中先定，不靠集合残差。 */
+type VerdictKind = AnomalyKind | "managed" | "declined";
+
+interface SiteVerdict {
+  kind: VerdictKind;
+  name: string;
+  site: string;
+  /** 人读的一句话；managed / declined 不需要解释，为 null。 */
+  message: string | null;
+  /** 同时在 warnings[] 里出现的代号；不需要告警时为 null。 */
+  code: string | null;
+  /** 告警记在哪个站点：遮蔽记在遮蔽者（项目）上，其余记在结论自身站点。 */
+  warningSite: string;
+}
+
+interface ClassifyInput {
+  globalId: string;
+  projectId: string | null;
+  globalNames: ReadonlySet<string>;
+  projectNames: ReadonlySet<string>;
+  /** 中心仓里声明投到全局站点的名字。 */
+  expectedGlobal: ReadonlySet<string>;
+  /** 项目里声明过的名字：自有技能、mode: project 引用、失效引用。 */
+  declaredProject: ReadonlySet<string>;
+  declined: ReadonlySet<string>;
+  isDeleted: (name: string) => boolean;
+}
+
+/**
+ * 站点上的每个名字判一次，返回封闭结论表。
+ *
+ * 优先级固定：declined → zombie → shadowed → managed → orphan。
+ * orphans[] / warnings[] / 计数 / 人读告警都从这里投影；改优先级只改这个函数。
+ */
+function classifySites(input: ClassifyInput): SiteVerdict[] {
+  const verdicts: SiteVerdict[] = [];
+  const { globalId, projectId, projectNames, expectedGlobal, declaredProject, declined, isDeleted } = input;
+
+  for (const name of [...input.globalNames].sort()) {
+    if (declined.has(name)) {
+      verdicts.push({ kind: "declined", name, site: globalId, message: null, code: null, warningSite: globalId });
+      continue;
+    }
+    if (isDeleted(name)) {
+      verdicts.push({
+        kind: "zombie",
+        name,
+        site: globalId,
+        message: `全局站点的 ${name} 已被 aliases.json 标记删除（zombie）`,
+        code: "zombie",
+        warningSite: globalId,
+      });
+      continue;
+    }
+    // 遮蔽：项目留着同名副本又没声明它，全局这份就不生效——异常记在全局，遮蔽者是项目。
+    if (projectId !== null && projectNames.has(name) && !declaredProject.has(name)) {
+      verdicts.push({
+        kind: "shadowed",
+        name,
+        site: globalId,
+        message: `项目 ${projectId} 的 ${name} 遮蔽全局 ${name}`,
+        code: "shadowed-copy",
+        warningSite: projectId,
+      });
+      continue;
+    }
+    if (expectedGlobal.has(name)) {
+      verdicts.push({ kind: "managed", name, site: globalId, message: null, code: null, warningSite: globalId });
+      continue;
+    }
+    verdicts.push({
+      kind: "orphan",
+      name,
+      site: globalId,
+      message: `全局站点的 ${name} 未纳管（orphan）`,
+      code: null,
+      warningSite: globalId,
+    });
   }
-  return names;
+
+  if (projectId === null) return verdicts;
+
+  for (const name of [...projectNames].sort()) {
+    if (declined.has(name)) {
+      verdicts.push({ kind: "declined", name, site: projectId, message: null, code: null, warningSite: projectId });
+      continue;
+    }
+    if (isDeleted(name)) {
+      verdicts.push({
+        kind: "zombie",
+        name,
+        site: projectId,
+        message: `项目 ${projectId} 的 ${name} 已被 aliases.json 标记删除（zombie）`,
+        code: "zombie",
+        warningSite: projectId,
+      });
+      continue;
+    }
+    if (declaredProject.has(name)) {
+      verdicts.push({ kind: "managed", name, site: projectId, message: null, code: null, warningSite: projectId });
+      continue;
+    }
+    // 同名副本遮蔽了全局那份：它自己不是异常，异常记在上面全局那条结论上。
+    if (input.globalNames.has(name)) continue;
+    verdicts.push({
+      kind: "orphan",
+      name,
+      site: projectId,
+      message: `项目 ${projectId} 的 ${name} 未纳管（orphan）`,
+      code: null,
+      warningSite: projectId,
+    });
+  }
+
+  return verdicts;
+}
+
+function scanSkillNames(deployDir: string): Set<string> {
+  return new Set(skillDirectories(deployDir));
 }
 
 function countsLine(summary: Record<string, number>): string {

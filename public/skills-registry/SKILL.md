@@ -34,7 +34,7 @@ description: 技能资产库的入口——盘点状态、同步到站点、回�
 | `baseline-behind` | fork 的基线落后于上游 | 只提示，不改 |
 | `broken-ref` | 引用的技能在库里不存在了 | 修 `requires`，或把源 `adopt` 回来 |
 
-站点上没人管的目录进 `orphans[]`：`orphan`（没有任何声明管它）、`shadowed`（被项目同名副本遮蔽）、`zombie`（名字在 `aliases.json` 里标了 deleted）。三者都归 `prune` 处置，别手工 `rm`。
+站点上没人管的目录进 `orphans[]`：`orphan`（没有任何声明管它）、`shadowed`（被项目同名副本遮蔽）、`zombie`（名字在 `aliases.json` 里标了 deleted）。三者都归 `prune` 处置，别手工 `rm`。每条都自带一句 `message` 说明理由。
 
 ## 四条不能越过的线
 

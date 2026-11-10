@@ -82,6 +82,8 @@ interface AnomalyRow {
   name: string;
   site: string | null;
   kind: string;
+  /** status.json 里已经写好的解释；旧文档没有这个字段时为 null。 */
+  message: string | null;
 }
 
 interface WarningRow {
@@ -158,7 +160,12 @@ function renderDashboard(doc: Record<string, unknown>): string {
   const orphanCount = typeof summary.orphans === "number" ? count(summary.orphans) : list(doc.orphans).length;
   const anomalies: AnomalyRow[] = list(doc.orphans).map((entry) => {
     const row = record(entry);
-    return { name: text(row.name) ?? "", site: text(row.site), kind: text(row.kind) ?? "orphan" };
+    return {
+      name: text(row.name) ?? "",
+      site: text(row.site),
+      kind: text(row.kind) ?? "orphan",
+      message: text(row.message),
+    };
   }).sort((left, right) => compareKeys(`${left.site ?? ""}|${left.kind}|${left.name}`, `${right.site ?? ""}|${right.kind}|${right.name}`));
 
   const declined = list(doc.declined).map((entry) => {
@@ -200,23 +207,12 @@ function renderDashboard(doc: Record<string, unknown>): string {
     .map(([key, value]) => `${sitePrefix(key)}有 ${value} 个未纳管的技能（orphan）`);
 
   const named = anomalies.filter((anomaly) => anomaly.kind === "shadowed" || anomaly.kind === "zombie");
-  const namedItems = named.map((anomaly) => {
-    // 同名技能可以同时出现在全局与项目两个站点：先按 (site, name, code) 三键精确匹配，
-    // 只按 name + code 会把别的站点的文案搬到这一行。
-    const site = anomaly.site ?? "global";
-    const code = anomaly.kind === "zombie" ? "zombie" : "shadowed-copy";
-    const candidates = warnings.filter((warning) => warning.code === code && warning.name === anomaly.name);
-    // shadowed-copy 的 site 记在遮蔽者（项目）上，与被遮蔽的全局副本天然不同站点：
-    // 精确匹配不到时退回同名同码的全部文案（一个名字可能被多个项目遮蔽）。
-    const exact = candidates.filter((warning) => warning.site === site);
-    const chosen = exact.length > 0 ? exact : candidates;
-    const message = chosen.length === 0 ? null : chosen.map((warning) => warning.message).join("；");
-    return {
-      kind: anomaly.kind,
-      name: anomaly.name,
-      message: message ?? `${sitePrefix(anomaly.site)}的 ${anomaly.name} 是 ${anomaly.kind}`,
-    };
-  });
+  // 异常行自带解释：分类时已经写好，看板只渲染，不再按 (code, name, site) 反查文案。
+  const namedItems = named.map((anomaly) => ({
+    kind: anomaly.kind,
+    name: anomaly.name,
+    message: anomaly.message ?? `${sitePrefix(anomaly.site)}的 ${anomaly.name} 是 ${anomaly.kind}`,
+  }));
   const otherWarnings = warnings.filter((warning) => (
     warning.code !== "shadowed-copy"
     && warning.code !== "zombie"

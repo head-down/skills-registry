@@ -47,10 +47,15 @@ function contractDoc(): Record<string, unknown> {
       drift_files: word === "drifted" ? ["SKILL.md", "NOTES.md"] : [],
     })),
     orphans: [
-      { name: "stray-a", site: "global", kind: "orphan" },
-      { name: "stray-b", site: "mine", kind: "orphan" },
-      { name: "grilling", site: "global", kind: "shadowed" },
-      { name: "caveman", site: "global", kind: "zombie" },
+      { name: "stray-a", site: "global", kind: "orphan", message: "全局站点的 stray-a 未纳管（orphan）" },
+      { name: "stray-b", site: "mine", kind: "orphan", message: "项目 mine 的 stray-b 未纳管（orphan）" },
+      { name: "grilling", site: "global", kind: "shadowed", message: "项目 mine 的 grilling 遮蔽全局 grilling" },
+      {
+        name: "caveman",
+        site: "global",
+        kind: "zombie",
+        message: "全局站点的 caveman 已被 aliases.json 标记删除（zombie）",
+      },
     ],
     declined: [{ name: "legacy-x", site: "mine", reason: "作废旧名" }],
     warnings: [
@@ -270,19 +275,17 @@ test("dashboard 接受全局 --json：退出 0 且 stdout 不混入人类文案"
   assert.ok(existsSync(output), "看板文件照常落盘");
 });
 
-test("dashboard 告警按站点匹配：同名跨站点的文案不串", (t) => {
+test("dashboard 直接渲染异常自带文案：同名跨站点各用各的", (t) => {
   const world = createWorld();
   t.after(() => world.dispose());
 
   const doc = contractDoc();
+  // 文案写在 orphans[] 上，看板不再按 (code, name, site) 反查 warnings[]。
   doc.orphans = [
-    { name: "caveman", site: "global", kind: "zombie" },
-    { name: "caveman", site: "mine", kind: "zombie" },
+    { name: "caveman", site: "global", kind: "zombie", message: "全局站点的 caveman 已被标记删除" },
+    { name: "caveman", site: "mine", kind: "zombie", message: "项目 mine 的 caveman 已被标记删除" },
   ];
-  doc.warnings = [
-    { code: "zombie", site: "global", name: "caveman", message: "全局站点的 caveman 已被标记删除" },
-    { code: "zombie", site: "mine", name: "caveman", message: "项目 mine 的 caveman 已被标记删除" },
-  ];
+  doc.warnings = [];
 
   const board = render(world, doc);
 

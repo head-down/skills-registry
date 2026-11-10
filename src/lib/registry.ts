@@ -235,8 +235,8 @@ function subdirectories(dir: string): string[] {
     .sort(compareKeys);
 }
 
-/** 只有含 SKILL.md 的目录才是技能。 */
-function skillDirectories(dir: string): string[] {
+/** 只有含 SKILL.md 的目录才是技能。中心仓与站点两侧共用这一份判据。 */
+export function skillDirectories(dir: string): string[] {
   return subdirectories(dir).filter((name) => existsSync(join(dir, name, "SKILL.md")));
 }
 

@@ -279,7 +279,12 @@ test("shadowed 逐条点名并打印完整遮蔽链，项目上下文多写一�
   assert.equal(result.code, 0, result.stderr);
 
   const doc = readStatus(world);
-  assert.deepEqual(doc.orphans, [{ kind: "shadowed", name: "grilling", site: "global" }]);
+  assert.deepEqual(doc.orphans, [{
+    kind: "shadowed",
+    name: "grilling",
+    site: "global",
+    message: "项目 mine 的 grilling 遮蔽全局 grilling",
+  }]);
   assert.deepEqual(doc.skills, [], "被遮蔽的全局副本不进 skills[]");
   const project = (doc.projects as Record<string, unknown>[])[0];
   assert.deepEqual(project?.shadowed, ["grilling"]);
@@ -313,10 +318,18 @@ test("zombie 逐条点名，orphan 只计数，declined 静默", (t) => {
   assert.equal(result.code, 0, result.stderr);
 
   const doc = readStatus(world);
-  const orphans = doc.orphans as { name: string; site: string; kind: string }[];
+  const orphans = doc.orphans as { name: string; site: string; kind: string; message: string }[];
   assert.deepEqual(
     orphans.map((entry) => `${entry.kind}|${entry.name}`).sort(),
     ["orphan|stray", "zombie|caveman"],
+  );
+  // 每条异常自带解释，看板不必再按 (code, name, site) 反查 warnings[]。
+  assert.deepEqual(
+    orphans.map((entry) => entry.message).sort(),
+    [
+      "全局站点的 caveman 已被 aliases.json 标记删除（zombie）",
+      "全局站点的 stray 未纳管（orphan）",
+    ],
   );
   assert.deepEqual(doc.declined, [{ name: "legacy-x", site: "mine", reason: "作废旧名" }]);
 
