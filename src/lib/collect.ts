@@ -301,7 +301,13 @@ function collectAsOverride(input: {
     };
   }
 
-  const overrides = readOverrides(registryRoot);
+  const overrideIndex = readOverrides(registryRoot);
+  const overrides = overrideIndex.records;
+  const brokenRecord = overrideIndex.broken.find((entry) => entry.name === name);
+  if (brokenRecord !== undefined) {
+    // 写路径不猜：坏记录要么修好，要么删掉，否则这次 collect 会覆盖掉别人写的补丁。
+    throw new CliError(`${brokenRecord.path} 无法解析（${brokenRecord.error}）：先修好或删掉它，再 collect --to override`);
+  }
   const existing = overrides.get(name);
   if (existing !== undefined && options.replace !== true) {
     throw new CliError(`已有覆盖层 ${existing.path}：确认按当前部署内容重写，请加 --replace`);
@@ -328,6 +334,8 @@ function collectAsOverride(input: {
     reason,
     only_on: onlyOn,
     edits: derived.edits,
+    // 记下写入时的源目录哈希：上游之后动过哪些文件，status 直接 diff 得出来。
+    based_on: hashDirectory(skill.dir),
   };
   assertOverrideScopes(new Map([...overrides, [name, record]]), index);
   verifyRendered(skill, record, deployDir, name);
@@ -353,6 +361,7 @@ function collectAsOverride(input: {
     reason: record.reason,
     only_on: record.only_on,
     edits: record.edits,
+    based_on: record.based_on,
   });
   runGit(["add", "-A"], registryRoot);
   const commit = runGit(

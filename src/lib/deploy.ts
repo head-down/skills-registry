@@ -21,6 +21,7 @@ import {
   assertOverrideScopes,
   expectedContent,
   readOverrides,
+  type BrokenOverride,
   type OverrideRecord,
 } from "./override.js";
 import {
@@ -143,17 +144,21 @@ export function runSync(options: SyncOptions): SyncRun {
   }
 
   const index = readRegistry(registryRoot, { activeForks: config.active_forks, project: null });
-  const overrides = readOverrides(registryRoot);
+  const overrideIndex = readOverrides(registryRoot);
+  const overrides = overrideIndex.records;
   // 配置错误在规划前直接拒绝：同一技能上覆盖层与 fork/项目互斥，不猜优先级。
   assertOverrideScopes(overrides, index);
   const state = readState(site.meta_dir);
   const deployedAt = now.toISOString();
 
   const resolvedCommit = shortHeadSha(registryRoot);
-  const plans = [...index.byName.values()]
-    .filter((skill) => targetsGlobal(skill, GLOBAL_TARGET))
-    .sort((left, right) => compareKeys(left.name, right.name))
-    .map((skill) => planSkill(skill, site, GLOBAL_TARGET, overrides, state, options.force));
+  const plans = blockBrokenOverrides(
+    [...index.byName.values()]
+      .filter((skill) => targetsGlobal(skill, GLOBAL_TARGET))
+      .sort((left, right) => compareKeys(left.name, right.name))
+      .map((skill) => planSkill(skill, site, GLOBAL_TARGET, overrides, state, options.force)),
+    overrideIndex.broken,
+  );
 
   const round = applyPlans({
     plans,
@@ -412,6 +417,25 @@ export function planSkill(
   return { skill, kind: "updated", reason: null, origin, sourceSha, renderedSha, rendered };
 }
 
+/**
+ * 覆盖层记录坏掉时只阻断它自己那个技能：按名字把 plan 换成 blocked，
+ * 不静默按上游原文铺下去（那等于悄悄丢掉补丁），也不整轮失败。
+ */
+function blockBrokenOverrides(plans: SkillPlan[], broken: readonly BrokenOverride[]): SkillPlan[] {
+  if (broken.length === 0) return plans;
+  const byName = new Map(broken.map((entry) => [entry.name, entry]));
+  return plans.map((plan) => {
+    const record = byName.get(plan.skill.name);
+    if (record === undefined) return plan;
+    return blockedPlan(
+      plan.skill,
+      { type: "override", override: record.path },
+      `覆盖层记录损坏（${record.path}）：${record.error}`,
+      plan.sourceSha,
+    );
+  });
+}
+
 /** blocked 的 plan 形状只有一处：rendered 恒为 null，避免调用方传进半份内容。 */
 function blockedPlan(
   skill: RegistrySkill,
@@ -618,7 +642,8 @@ function runProjectSync(options: ProjectSyncOptions): ProjectSyncRun {
   // 本机配置是中心仓位置的权威；项目声明只在机器上没配时兜底，避免两个索引各说一套。
   const registryRoot = resolveRegistry(options.config.registry ?? manifest.registry, options.home);
   const index = readRegistry(registryRoot, { activeForks: options.config.active_forks, project });
-  const overrides = readOverrides(registryRoot);
+  const overrideIndex = readOverrides(registryRoot);
+  const overrides = overrideIndex.records;
   // 覆盖层只对 public / vendor 生效：同一技能上与 fork 互斥的规则在项目站点同样适用。
   assertOverrideScopes(overrides, index);
   const aliases = readAliases(registryRoot);
@@ -693,7 +718,10 @@ function runProjectSync(options: ProjectSyncOptions): ProjectSyncRun {
     add(entry.skill);
   }
 
-  const plans = work.map((skill) => planSkill(skill, site, targetName, overrides, state, options.force));
+  const plans = blockBrokenOverrides(
+    work.map((skill) => planSkill(skill, site, targetName, overrides, state, options.force)),
+    overrideIndex.broken,
+  );
   const round = applyPlans({
     plans,
     site,

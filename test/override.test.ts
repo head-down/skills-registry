@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import {
@@ -272,10 +272,16 @@ test("覆盖层记录不是合法 JSON：明确报错退出 1", (t) => {
   writeJson(recordPath, { note: "占位" });
   writeFileSync(recordPath, "{ 坏掉的 json");
 
+  // 坏记录只影响它自己那个技能：status 记告警并继续盘点，sync 只阻断该技能。
   const result = world.run(["status"]);
-
-  assert.equal(result.code, 1);
+  assert.equal(result.code, 0, result.stderr);
   assert.match(result.stderr, /overrides\/broken\/override\.json/);
+  assert.match(result.stderr, /该技能的覆盖层本次不生效/);
+
+  const sync = world.run(["sync"]);
+  assert.equal(sync.code, 1, "被阻断的技能让 sync 退出 1");
+  assert.match(sync.stderr, /覆盖层记录损坏（overrides\/broken\/override\.json）/);
+  assert.equal(existsSync(join(globalDeployDir(world), "broken", "SKILL.md")), false, "坏记录不按原文静默铺下去");
 });
 
 test("覆盖层只改写命中的文件：二进制附件按原字节投射", (t) => {
@@ -339,32 +345,47 @@ test("覆盖层不作用于项目技能：项目自有同名技能原样投射",
   assert.doesNotMatch(deployed, /my-code-review/);
 });
 
-test("only_on 写成字符串：报错退出 1，不再静默变成全站点", (t) => {
+test("only_on 写成字符串：status 告警；sync 阻断该技能，不静默变成全站点", (t) => {
   const world = createWorld();
   t.after(() => world.dispose());
   writeConfig(world);
+  writeRegistrySkill(world, "public/implement", skillFiles("implement", {
+    scope: "public",
+    targets: ["codebuddy-global"],
+  }, `收尾。\n\n${ANCHOR}\n`));
   writeOverride(world, "implement", {
     only_on: "project:mine",
     edits: [{ file: "SKILL.md", find: "/code-review", replace: "/my-code-review" }],
   });
 
+  // 仍然报错，只是降级成单技能：status 告警不退出 1，sync 阻断该技能且不铺上游原文。
   const result = world.run(["status"]);
-
-  assert.equal(result.code, 1);
+  assert.equal(result.code, 0, result.stderr);
   assert.match(result.stderr, /only_on 必须是 target 名数组/u);
+
+  const sync = world.run(["sync"]);
+  assert.equal(sync.code, 1);
+  assert.match(sync.stderr, /覆盖层记录损坏/u);
 });
 
-test("only_on 里有未知 target：报错退出 1，不静默失效", (t) => {
+test("only_on 里有未知 target：status 告警；sync 阻断该技能，不静默失效", (t) => {
   const world = createWorld();
   t.after(() => world.dispose());
   writeConfig(world);
+  writeRegistrySkill(world, "public/implement", skillFiles("implement", {
+    scope: "public",
+    targets: ["codebuddy-global"],
+  }, `收尾。\n\n${ANCHOR}\n`));
   writeOverride(world, "implement", {
     only_on: ["codebuddy-global", "work-laptop"],
     edits: [{ file: "SKILL.md", find: "/code-review", replace: "/my-code-review" }],
   });
 
   const result = world.run(["status"]);
-
-  assert.equal(result.code, 1);
+  assert.equal(result.code, 0, result.stderr);
   assert.match(result.stderr, /不是已知 target：work-laptop/u);
+
+  const sync = world.run(["sync"]);
+  assert.equal(sync.code, 1);
+  assert.match(sync.stderr, /覆盖层记录损坏/u);
 });

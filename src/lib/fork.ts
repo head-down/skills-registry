@@ -83,8 +83,7 @@ export function runFork(options: ForkOptions): ForkRun {
     throw new CliError(`${relative} 已存在：换一个 --as 变体名，或先删掉旧的那份`);
   }
 
-  const overrides = readOverrides(registryRoot);
-  const record = overrides.get(name);
+  const record = readOverrides(registryRoot).records.get(name);
   const rendered = record === undefined ? null : renderForFork(source, record.path, record);
   const meta = buildSkillMeta(registryRoot, source, options, projectName);
 

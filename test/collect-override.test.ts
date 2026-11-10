@@ -220,3 +220,28 @@ test("collect --to override：全局站点收编默认只写 codebuddy-global", 
   assert.deepEqual(record.only_on, ["codebuddy-global"]);
   assert.match(result.stdout, /codebuddy-global/);
 });
+test("覆盖层记下 based_on；上游改过别处时 status 提示基线已过期", (t) => {
+  const world = projectWorld();
+  t.after(() => world.dispose());
+
+  editDeployed(world, "正文（改）。\n");
+  const collected = world.run(["collect", "demo", "--to", "override", "--reason", "收尾走个人规范版", "--project"], { cwd: world.project });
+  assert.equal(collected.code, 0, collected.stderr);
+
+  const record = JSON.parse(readFileSync(overridePath(world), "utf8")) as {
+    based_on: Record<string, string> | null;
+  };
+  assert.ok(record.based_on, "写入时记下源目录的逐文件哈希");
+  assert.match(String(record.based_on?.["SKILL.md"]), /^sha256:[0-9a-f]{64}$/);
+
+  // 上游改了锚点之外的一段：补丁照样能套用，但基线已经不是当前正文。
+  const sourcePath = join(world.registry, "vendor", "acme", "demo", "SKILL.md");
+  writeFileSync(sourcePath, `${readFileSync(sourcePath, "utf8")}上游追加的一段。\n`);
+  git(world, ["add", "-A"]);
+  git(world, ["commit", "-q", "-m", "feat: 上游追加"]);
+
+  const status = world.run(["status"], { cwd: world.project });
+  assert.equal(status.code, 0, status.stderr);
+  assert.match(status.stderr, /覆盖层基线已过期（上游改过 SKILL\.md）/);
+  assert.match(status.stderr, /collect --to override --replace/);
+});

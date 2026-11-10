@@ -13,8 +13,9 @@
 - `summary.orphans` 是 `orphans[]` 的条目总数（含 orphan / shadowed / zombie 三种 kind），看板直接显示。
 - 上游字段：`version` / `pinned` / `held_ref` 以 `lock.json` 为权威，`skill.json.pinned` 只在 lock 缺失时兜底。
 - 告警三档：人类摘要走 stdout，告警走 stderr；`--json` 时 stdout 只有 JSON，告警仍在 stderr。
-- 坏记录降级：`state.json` / `lock.json` / `aliases.json` / `.skills.json` 解析失败时，status 记一条
-  `unreadable-record` 告警（点名文件）并按「没有该记录」继续盘点，整体仍退出 0。
+- 坏记录降级：`state.json` / `lock.json` / `aliases.json` / `.skills.json` / `overrides/<name>/override.json` 解析失败时，
+  status 记一条 `unreadable-record` 告警（点名文件）并按「没有该记录」继续盘点，整体仍退出 0。
+  覆盖层的坏记录只影响它自己那个技能；sync 侧对应地把该技能判 blocked。
 
 ## 状态词与出口
 

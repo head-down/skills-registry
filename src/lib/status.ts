@@ -123,6 +123,8 @@ interface BuiltSkill {
   note: string | null;
   /** 落后上游时的新旧 ref；没有落后为 null。 */
   behind: { pinned: string; latest: string } | null;
+  /** 覆盖层基线写完之后上游动过的文件；没有基于或没动过为 null / 空数组。 */
+  baseline: string[] | null;
 }
 
 export interface StatusRun {
@@ -159,7 +161,14 @@ export function computeStatus(options: { cwd: string; home: string }): StatusRun
     activeForks: config.active_forks,
     project: projectName,
   });
-  const overrides = readOverrides(registryRoot);
+  const overrideIndex = readOverrides(registryRoot);
+  const overrides = overrideIndex.records;
+  // 坏记录只影响它自己那个技能：记一条告警，按「无覆盖层」继续盘点。
+  for (const entry of overrideIndex.broken) {
+    const message = `${entry.path} 无法解析（${entry.error}），该技能的覆盖层本次不生效`;
+    warnings.push({ code: "unreadable-record", site: "global", name: entry.name, message });
+    warningLines.push(`警告：${message}`);
+  }
   assertOverrideScopes(overrides, index);
   // 坏掉的 lock / aliases / state 一律降级成告警：受影响技能按「无该记录」计算。
   const lock = registryRoot === null
@@ -293,6 +302,15 @@ export function computeStatus(options: { cwd: string; home: string }): StatusRun
   }
 
   for (const entry of built) {
+    if (entry.baseline === null || entry.baseline.length === 0) continue;
+    // 信息面：锚点还能命中不代表补丁还成立，把上游动过的文件摆出来让人判断。
+    warningLines.push(
+      `提示：${prefixOf(entry.doc.site)} ${entry.doc.name} 的覆盖层基线已过期（上游改过 ${entry.baseline.join("、")}）；`
+      + "按当前内容重跑 collect --to override --replace",
+    );
+  }
+
+  for (const entry of built) {
     if (entry.doc.status !== "override-stale" || entry.record === null) continue;
     const message = `${prefixOf(entry.doc.site)} ${entry.doc.name} 的覆盖层失配（${entry.record}），本次不投射、保留已部署版本`;
     warnings.push({ code: "override-stale", site: entry.doc.site, name: entry.doc.name, message });
@@ -402,6 +420,10 @@ function buildSkillDocument(
   const record = overrides.get(skill.name);
   // 覆盖层适用判断与期望哈希只在 expectedContent 里算一次，与 deploy.planSkill 同一口径。
   const expected = expectedContent(skill, site.target, overrides);
+  // 基线差异只做信息面：补丁写完以后上游动过哪些文件。不改任何判定词。
+  const baseline = expected.applied && record?.based_on != null
+    ? diffHashes(record.based_on, hashDirectory(skill.dir)).sort()
+    : null;
 
   // state 是部署事实的唯一权威：没有记录就视为未部署，内容碰巧一样也不算 clean。
   let status: Lifecycle = "missing";
@@ -481,6 +503,7 @@ function buildSkillDocument(
     diagnostics,
     note,
     behind,
+    baseline,
   };
 }
 

@@ -27,6 +27,23 @@ export interface OverrideRecord {
   /** target 名列表；空数组表示所有站点都套用。 */
   only_on: string[];
   edits: OverrideEdit[];
+  /**
+   * 写入时源目录的逐文件 sha256（与 state.json 的 source_sha256 同口径）。
+   * 用它回答「这条补丁写完之后上游动过哪些文件」；老记录没有这个字段，按未知基线处理。
+   */
+  based_on: Record<string, string> | null;
+}
+
+/** 坏记录：单技能错误。sync 只阻断该技能，status 记一条告警，不拖垮整轮。 */
+export interface BrokenOverride {
+  name: string;
+  path: string;
+  error: string;
+}
+
+export interface OverrideIndex {
+  records: Map<string, OverrideRecord>;
+  broken: BrokenOverride[];
 }
 
 export interface OverrideHit {
@@ -65,12 +82,18 @@ export interface StaleOverride {
 
 export type OverrideRenderResult = RenderedOverride | StaleOverride;
 
-/** 扫 overrides/<name>/override.json，按 name 建索引；坏记录直接报错，不静默跳过。 */
-export function readOverrides(registryRoot: string | null): Map<string, OverrideRecord> {
+/**
+ * 扫 overrides/<name>/override.json，按 name 建索引。
+ *
+ * 一份坏 JSON 只影响它自己那个技能：损坏的记录进 broken[]，由调用方决定
+ * 阻断（sync）还是告警（status），不再让一条坏记录拖垮整轮盘点或投射。
+ */
+export function readOverrides(registryRoot: string | null): OverrideIndex {
   const records = new Map<string, OverrideRecord>();
-  if (registryRoot === null) return records;
+  const broken: BrokenOverride[] = [];
+  if (registryRoot === null) return { records, broken };
   const root = join(registryRoot, "overrides");
-  if (!isDirectory(root)) return records;
+  if (!isDirectory(root)) return { records, broken };
 
   const names = readdirSync(root, { withFileTypes: true })
     .filter((entry) => entry.isDirectory())
@@ -79,9 +102,14 @@ export function readOverrides(registryRoot: string | null): Map<string, Override
   for (const name of names) {
     const path = join(root, name, "override.json");
     if (!existsSync(path)) continue;
-    records.set(name, readRecord(path, `overrides/${name}/override.json`));
+    const relative = `overrides/${name}/override.json`;
+    try {
+      records.set(name, readRecord(path, relative));
+    } catch (error) {
+      broken.push({ name, path: relative, error: (error as Error).message });
+    }
   }
-  return records;
+  return { records, broken };
 }
 
 /** only_on 为空表示所有站点；非空时站点名必须在列表里才套用。 */
@@ -288,7 +316,18 @@ function readRecord(path: string, relative: string): OverrideRecord {
     reason: typeof raw.reason === "string" ? raw.reason : null,
     only_on: parseOnlyOn(raw.only_on, relative),
     edits,
+    based_on: parseBasedOn(raw.based_on),
   };
+}
+
+/** 基线缺省或形状不对按「未知基线」处理：它是信息面字段，不该让整条记录不可用。 */
+function parseBasedOn(value: unknown): Record<string, string> | null {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) return null;
+  const files: Record<string, string> = {};
+  for (const [file, hash] of Object.entries(value as Record<string, unknown>)) {
+    if (typeof hash === "string" && hash.length > 0) files[file] = hash;
+  }
+  return Object.keys(files).length === 0 ? null : files;
 }
 
 /**
