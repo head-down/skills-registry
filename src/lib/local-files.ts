@@ -51,7 +51,6 @@ export interface LockPack {
   version?: string;
   resolved_ref?: string;
   resolved_commit?: string;
-  content_hash?: string;
   skill_subset?: string[];
   /** 上游取件树里技能所在的那一层（相对路径）。技能不在 skills/ 下时由人手工指定。 */
   skill_root?: string;
@@ -163,7 +162,6 @@ export function readLock(registryRoot: string | null): LockFile | null {
         version: typeof entry.version === "string" ? entry.version : undefined,
         resolved_ref: typeof entry.resolved_ref === "string" ? entry.resolved_ref : undefined,
         resolved_commit: typeof entry.resolved_commit === "string" ? entry.resolved_commit : undefined,
-        content_hash: typeof entry.content_hash === "string" ? entry.content_hash : undefined,
         skill_subset: stringArray(entry.skill_subset),
         skill_root: typeof entry.skill_root === "string" ? entry.skill_root : undefined,
         declared_license: typeof entry.declared_license === "string" ? entry.declared_license : undefined,

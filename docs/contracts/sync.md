@@ -23,7 +23,10 @@
 - 退出码：有 `blocked` 或执行失败 → 1；否则 0。逐技能结果走 stderr，人类摘要走 stdout；`--json` 时 stdout 只有结果对象。
 - 快照保留：每个 (站点, 技能) 最近 3 份，新快照落地后按目录名时间序修剪。快照永不进中心仓。
 - `probeUpstream({ registryRoot, dry_run })` 在 sync 开头调用（`dry_run` 标明本轮是否 dry-run，T05 必须据此不写盘）；
-  抛错时打印「上游检查跳过，按当前钉的版本继续」并继续。测试缝：`SKILLS_UPSTREAM_PROBE=throw`。
+  **只观测、不写盘、不提交、不问人**，返回 `{ skipped, updates[] }`。抛错时打印「上游检查跳过，按当前钉的版本继续」并继续。
+  有更新时 sync 只逐条打印「上游 <pack> 有更新：旧 → 新……本次仍用旧版，升级请跑 `skills-registry upgrade <pack>`」，
+  升级由人显式执行 `upgrade`，sync 绝不替人改 lock。
+  测试缝：`SKILLS_UPSTREAM_PROBE=throw`（模拟网络失败）、`SKILLS_UPSTREAM_PROBE=stale`（模拟一条上游更新，不联网）。
 
 ### state.json 条目（T04 写入的字段）
 

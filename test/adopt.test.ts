@@ -243,7 +243,6 @@ test("vendor 必须带 --upstream 与 --pinned，落 lock.json 条目", (t) => {
   assert.equal(pack.repo_url, "https://github.com/mattpocock/skills");
   assert.equal(pack.host, "github.com");
   assert.equal(pack.resolved_ref, "v1.3.2");
-  assert.match(String(pack.content_hash), /^sha256:[0-9a-f]{64}$/);
   assert.deepEqual(pack.skill_subset, ["alpha"]);
   assert.ok(!existsSync(join(world.project, "alpha")));
 });

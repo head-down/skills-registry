@@ -169,7 +169,7 @@ grep -c "改坏" "$DRILL/site/implement/SKILL.md"   # 期望 0
    ```
 
 3. 写 `lock.json` 的 `matt-pocock` 条目：`repo_url`、`host`、`package_type: "git"`、`version: "1.3.2"`、
-   `resolved_ref: "v1.3.2"`、`resolved_commit`、`content_hash`、26 项 `skill_subset`、`declared_license: "MIT"`。
+   `resolved_ref: "v1.3.2"`、`resolved_commit`、26 项 `skill_subset`、`declared_license: "MIT"`。
    `hold` 不写。
 
 4. 先过闸门 2（`skills sync --dry-run` 全 identical），再真实投射：

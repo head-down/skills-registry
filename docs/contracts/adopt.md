@@ -11,6 +11,7 @@
   `requires` 加 `{name, mode: "global"}`（缺文件则建，含 `project`）、删项目副本；`--no-bind` 只入库。
   采纳前用 `createSnapshot(metaDir, "adopt", name, dir)` 落 `adopt-<name>-<ts>`，T08 靠它还原。
 - vendor 必须带 `--upstream <host/pack>` 与 `--pinned <ref>`（缺即用法错误 2），`lock.json` 条目由
-  `repo_url = https://<host/pack>`、逐文件哈希合成的 `content_hash`、`skill_subset` 组成。
+  `repo_url = https://<host/pack>`、`host`、`version`、`resolved_ref`、`skill_subset` 组成。
+  不写 `content_hash`：内容是否漂移由 `check` 现场按上游树与 vendor 对比得出，存一份派生值只会两份口径互相打架。
 - 一个采纳一个 commit（`adopt: <name> from <project>`）；提交失败不回滚，报「文件已落盘未提交」，重跑按
   `skill.json.adopted.from` 识别为续做。

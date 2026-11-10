@@ -1,9 +1,7 @@
 import { cpSync, existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { createHash } from "node:crypto";
 import { join, resolve, sep } from "node:path";
 import { CliError, UsageError } from "./errors.js";
 import { requireCleanRegistry, runGit, shortHeadSha } from "./git.js";
-import { hashDirectory } from "./hash.js";
 import { readJsonFile, writeJsonFile } from "./json.js";
 import { formatViolation, lintSkillDirectory } from "./lint.js";
 import { readProjectManifest } from "./local-files.js";
@@ -126,7 +124,6 @@ export function runAdopt(options: AdoptOptions): AdoptRun {
         options.upstream ?? "",
         options.pinned ?? "",
         name,
-        targetDir,
       );
     }
 
@@ -386,7 +383,6 @@ function writeLockEntry(
   upstream: string,
   pinned: string,
   name: string,
-  skillDir: string,
 ): void {
   const path = join(registryRoot, "lock.json");
   const raw = existsSync(path)
@@ -410,15 +406,9 @@ function writeLockEntry(
     package_type: "git",
     version: pinned.replace(/^v/u, ""),
     resolved_ref: pinned,
-    content_hash: composeContentHash(hashDirectory(skillDir)),
     skill_subset: [...subset].sort(),
   };
   writeJsonFile(path, { schema_version: 1, packs });
-}
-
-function composeContentHash(files: Record<string, string>): string {
-  const lines = Object.keys(files).sort().map((file) => `${file}:${files[file]}`).join("\n");
-  return `sha256:${createHash("sha256").update(lines).digest("hex")}`;
 }
 
 function bindProject(manifestPath: string, projectRoot: string, name: string): void {

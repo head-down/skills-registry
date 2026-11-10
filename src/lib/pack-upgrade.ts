@@ -1,9 +1,7 @@
-import { createHash } from "node:crypto";
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { CliError } from "./errors.js";
 import { runGit, runGitBuffer, shortHeadSha, tryGit } from "./git.js";
-import { hashDirectory } from "./hash.js";
 import { readJsonFile, writeJsonFile } from "./json.js";
 import { readLock, type LockPack } from "./local-files.js";
 import { globalSite, isDirectory, loadConfig } from "./sites.js";
@@ -111,7 +109,6 @@ export function applyPackVersion(input: PackUpgradeInput): PackUpgradeResult {
   // 来源没有提交号（取件缓存被摊平、没有 .git）时写 null，不能留着上一个版本的 commit：
   // 那个值会让下一次 upgrade 把「同一个 commit」误判成 noop，卡在旧版本上。
   next.resolved_commit = resolved.commit;
-  next.content_hash = contentHash(join(input.registryRoot, "vendor", input.pack));
   if (hold === undefined) delete next.hold;
   else next.hold = { ref: hold.ref, since: hold.since };
   packs[input.pack] = next;
@@ -363,13 +360,6 @@ function copyIntoVendor(
   return changed;
 }
 
-/** 包内容哈希：逐文件 sha256 的规范化清单再取一次 sha256。 */
-function contentHash(packDir: string): string {
-  if (!isDirectory(packDir)) return `sha256:${createHash("sha256").update("").digest("hex")}`;
-  const hashes = hashDirectory(packDir);
-  const lines = Object.keys(hashes).sort().map((name) => `${name}:${hashes[name]}`);
-  return `sha256:${createHash("sha256").update(lines.join("\n"), "utf8").digest("hex")}`;
-}
 
 function versionOf(ref: string): string | null {
   const parsed = parseVersion(ref);

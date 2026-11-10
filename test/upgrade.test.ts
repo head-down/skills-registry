@@ -78,7 +78,6 @@ test("upgrade 默认升到最新：改锁、替换 vendor、重投射、一个 c
   assert.equal(pack.version, "1.1.0");
   assert.equal(pack.resolved_commit, upstreamSha(world, "v1.1.0"));
   assert.equal(pack.hold, undefined, "升到最新应清空 hold");
-  assert.match(String(pack.content_hash), /^sha256:[0-9a-f]{64}$/);
 
   assert.match(readFileSync(join(world.registry, "vendor", "demo", "demo", "SKILL.md"), "utf8"), /第二版/);
   assert.match(readFileSync(join(globalDeployDir(world), "demo", "SKILL.md"), "utf8"), /第二版/);

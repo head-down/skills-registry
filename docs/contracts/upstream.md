@@ -27,11 +27,12 @@
 - 方向判定：目标 commit 是当前 commit 的祖先 → 回滚（自动写 `lock.hold = { ref, since: YYYY-MM-DD }`）；
   当前是目标的祖先 → 升级，**升级一律清空 hold**（离开被 hold 的旧版本就是解除停留，不依赖观测）。
   仓库不可用或提交不在浅克隆里时退回版本号比较，两者都不成立就拒绝并说明。
-- 一次 upgrade = 改 lock（`version` / `resolved_ref` / `resolved_commit` / `content_hash`，`skill_subset` 保持）+
+- 一次 upgrade = 改 lock（`version` / `resolved_ref` / `resolved_commit`，`skill_subset` 保持）+
   只替换 `vendor/<pack>/<skill_subset>` + 复用 sync 内核投射（不再重复探针）+ 一个 commit +
   在升级 commit 上打注记 tag `vendor/<pack>@<ref>`（注记里带 `upstream-commit: <sha>`，回滚不必联网）。
   提交信息 `upgrade: <pack> <旧> → <新>`，回滚追加 ` (hold)`；目标与当前相同则 noop，不产生提交。
 - 前置 `requireCleanRegistry`：工作区不干净直接退出 1，一个字节都不写；提交失败报「已落盘但未提交」。
 - sync 的上游缝（`lib/upstream-probe.ts`）：开头检查一次，`--dry-run` 只读已有观测、不联网不写盘；
   网络失败抛给 sync，打印「上游检查跳过（网络失败），按当前钉的版本继续」并照常投射；
-  有更新时非 TTY 只打印提示并按旧版继续，TTY 下二选一（默认仍用旧版，选 1 走 upgrade 内核）。
+  有更新时只逐条打印提示并按旧版继续，并告诉人跑 `upgrade <pack>`。
+  探针不写盘、不提交、不在 TTY 里问人：sync 不再有交互式升级分支，改 lock 只能由 `upgrade` 显式发生。

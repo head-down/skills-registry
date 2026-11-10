@@ -139,8 +139,7 @@ export function runSync(options: SyncOptions): SyncRun {
   const warnings: string[] = [];
 
   if (options.skipProbe !== true) {
-    const probeNote = tryProbe(registryRoot, options.dryRun);
-    if (probeNote !== null) warnings.push(probeNote);
+    warnings.push(...tryProbe(registryRoot, options.dryRun));
   }
 
   const index = readRegistry(registryRoot, { activeForks: config.active_forks, project: null });
@@ -540,13 +539,15 @@ function resolveRegistry(configured: string | null, home: string): string {
   return root;
 }
 
-function tryProbe(registryRoot: string, dryRun: boolean): string | null {
+function tryProbe(registryRoot: string, dryRun: boolean): string[] {
   try {
-    probeUpstream({ registryRoot, dry_run: dryRun });
-    return null;
+    // 探针只返回观测：升级由人显式跑 upgrade，sync 绝不替人改 lock 或提交中心仓。
+    return probeUpstream({ registryRoot, dry_run: dryRun }).updates.map((update) => `上游 ${update.pack} 有更新：`
+      + `${update.pinned} → ${update.latest_ref}（新增 ${update.added}、删除 ${update.removed}、变更 ${update.changed_files}）；`
+      + `本次仍用 ${update.pinned}，升级请跑 skills-registry upgrade ${update.pack}`);
   } catch {
     // 网络不可达只降级成一句提示，同步继续按当前钉的版本投射。
-    return "上游检查跳过（网络失败），按当前钉的版本继续";
+    return ["上游检查跳过（网络失败），按当前钉的版本继续"];
   }
 }
 

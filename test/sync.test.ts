@@ -15,6 +15,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import {
   deploySkill,
+  gitOutput,
   globalDeployDir,
   globalMetaDir,
   hashMap,
@@ -523,4 +524,20 @@ test("首次部署换入失败：退出 1、站点不留半成品、tmp 清理�
   assert.ok(!existsSync(join(globalDeployDir(world), "fresh")), "不得留下空目录或半成品");
   const tmpDir = join(globalMetaDir(world), "tmp");
   assert.deepEqual(existsSync(tmpDir) ? readdirSync(tmpDir) : [], [], "临时目录必须清理");
+});
+test("上游有更新时只提示跑 upgrade，sync 不自行升级", (t) => {
+  const world = createWorld();
+  t.after(() => world.dispose());
+  writeConfig(world);
+  writeRegistrySkill(world, "public/fresh", skillFiles("fresh"));
+
+  const before = gitOutput(world.registry, ["rev-parse", "HEAD"]).trim();
+  const result = world.run(["sync"], { env: world.env({ SKILLS_UPSTREAM_PROBE: "stale" }) });
+
+  assert.equal(result.code, 0, result.stderr);
+  assert.match(result.stderr, /上游 demo 有更新：v1\.0\.0 → v1\.1\.0/);
+  assert.match(result.stderr, /升级请跑 skills-registry upgrade demo/);
+  // 探针只观测：中心仓不该多出一个升级提交。
+  assert.equal(gitOutput(world.registry, ["rev-parse", "HEAD"]).trim(), before);
+  assert.ok(existsSync(join(globalDeployDir(world), "fresh", "SKILL.md")));
 });
