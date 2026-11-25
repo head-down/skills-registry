@@ -1,0 +1,36 @@
+{
+  "based_on": {
+    "LICENSE": "sha256:96607c4262a9a14616f98caa6b63c5e0a6711e091b6b8b4a212061520bd327f5",
+    "NOTICE.md": "sha256:b5e49a7846ab90e6b8fcecb7491c2fb35f909b326135baac010f8c76b7ba311e",
+    "SKILL.md": "sha256:28f68db0c8925e8c1d784c11ea76a7c884f2855999a96a5b47cbe098e92916e3",
+    "references/case-format.md": "sha256:bbf88e08e8c66fff7a4b0c5dfa9ada60488a239190ba9a6359e5698504c59cad",
+    "skill.json": "sha256:1ce51824039171c3c8c78f2277767f2a9003da4e88ccc6030372466eb2018eb0"
+  },
+  "edits": [
+    {
+      "file": "SKILL.md",
+      "find": "每个功能至少过一遍四象限：",
+      "replace": "每个功能至少过一遍五象限（性能是其中一档，不是可选项）："
+    },
+    {
+      "file": "SKILL.md",
+      "find": "| **权限** | 各层级账号、权限集合为空、越权 ID、权限未配 |\n",
+      "replace": "| **权限** | 各层级账号、权限集合为空、越权 ID、权限未配 |\n| **性能** | 最宽时间区间 × 最大机构 × 最大 `pageSize` 的列表 / 统计 / 导出各一次，毫秒数写进「实测」；必测组合与阈值见环境卡「性能门槛」 |\n"
+    },
+    {
+      "file": "SKILL.md",
+      "find": "- [ ] 展示项清单逐项有用例，四象限都有覆盖，没有只写 happy path",
+      "replace": "- [ ] 展示项清单逐项有用例，五象限都有覆盖，没有只写 happy path\n- [ ] 列表 / 统计 / 导出按环境卡「性能门槛」量过耗时，毫秒数写进「实测」；超阈值的记 `PARTIAL` 并写明是否本次修"
+    },
+    {
+      "file": "references/case-format.md",
+      "find": "| 权限 | | |\n",
+      "replace": "| 权限 | | |\n| 性能 | | 列表 / 统计 / 导出的实测毫秒数与阈值 |\n"
+    }
+  ],
+  "for": "public/acceptance-cases",
+  "only_on": [
+    "codebuddy-global"
+  ],
+  "reason": "验收象限补性能一档：SKILL.md 加第五象限与质量门禁一条，case-format 覆盖摘要加性能行"
+}
