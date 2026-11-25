@@ -19,7 +19,7 @@ Done when no case is left `未执行` and the numbers are in the design doc's �
 
 Once done, call the Skill tool with "code-review", per commit (`git diff <sha>~1..<sha>`); it includes 验收复核 — check that the 验证记录 covers every commit. Then write the findings and advance 「已审至提交」 in the design doc.
 
-Commit to the work branch `v20.4.0`, not whatever HEAD happens to be — run `git branch --show-current` first.
+Commit to the current work branch (`v20.1.3` right now — branches follow the requirement's version), not whatever HEAD happens to be — run `git branch --show-current` first.
 
 ## 本仓覆盖（其余按上面的通用流程）
 
