@@ -1,0 +1,10 @@
+{
+  "project": "skills-registry",
+  "registry": null,
+  "requires": [
+    {
+      "mode": "global",
+      "name": "teach"
+    }
+  ]
+}
