@@ -1,12 +1,17 @@
 {
-  "for": "vendor/matt-pocock/implement",
-  "reason": "收尾审查走个人规范版 /my-code-review",
-  "only_on": [],
+  "based_on": {
+    "SKILL.md": "sha256:483bdc4ccf4ac31d86ac7beeaa0d0db80313e71e120bb8c59b3196ae5decd53d",
+    "agents/openai.yaml": "sha256:8970a8596ade0c28ab427f41a4ea242d6bdf6186c59ebf55e1238dbecaab79dc",
+    "skill.json": "sha256:502780f19b0d74ed411fcb229c00faad6ee90720f907360a6b8351e51cb00c65"
+  },
   "edits": [
     {
       "file": "SKILL.md",
-      "find": "Once done, call the Skill tool with \"code-review\" to review the work.",
-      "replace": "Once done, call the Skill tool with \"my-code-review\" to review the work."
+      "find": "\nRun typechecking regularly, single test files regularly, and the full test suite once at the end.",
+      "replace": "\nBefore claiming done, check whether the project defines acceptance testing. The `test-cases` skill is user-level, and every repo that uses it keeps an env card at `.codebuddy/test-cases.md` — read that card first: it says where the cases live, how to run them, and whether tests are kept or deleted. No card means fall back to the repo's own testing docs. Then add or extend the acceptance cases for this change, execute them against the environment they target, and backfill 实测/状态. Do not report the work as finished while those cases are unrun. Project testing rules override the generic flow above (some repos keep tests local-only and delete them before committing, or accept real-database SQL verification instead of unit tests).\n\nRun typechecking regularly, single test files regularly, and the full test suite once at the end."
     }
-  ]
+  ],
+  "for": "vendor/matt-pocock/implement",
+  "only_on": [],
+  "reason": "完成前先跑项目验收用例（读 test-cases 环境卡）再报完成；收尾审查走 /my-code-review"
 }
