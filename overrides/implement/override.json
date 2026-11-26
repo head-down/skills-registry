@@ -9,6 +9,11 @@
       "file": "SKILL.md",
       "find": "\nRun typechecking regularly, single test files regularly, and the full test suite once at the end.",
       "replace": "\nBefore claiming done, check whether the project defines acceptance testing. The `test-cases` skill is user-level, and every repo that uses it keeps an env card at `.codebuddy/test-cases.md` — read that card first: it says where the cases live, how to run them, and whether tests are kept or deleted. No card means fall back to the repo's own testing docs. Then add or extend the acceptance cases for this change, execute them against the environment they target, and backfill 实测/状态. Do not report the work as finished while those cases are unrun. Project testing rules override the generic flow above (some repos keep tests local-only and delete them before committing, or accept real-database SQL verification instead of unit tests).\n\nRun typechecking regularly, single test files regularly, and the full test suite once at the end."
+    },
+    {
+      "file": "SKILL.md",
+      "find": "Once done, call the Skill tool with \"code-review\" to review the work.",
+      "replace": "Once done, call the Skill tool with \"my-code-review\" to review the work."
     }
   ],
   "for": "vendor/matt-pocock/implement",
