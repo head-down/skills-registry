@@ -1,0 +1,24 @@
+{
+  "based_on": {
+    "SKILL.md": "sha256:a146842ed93ca43d833550fa9adf02e58cb63c83fea9d4b4522995b82242d4e2",
+    "agents/openai.yaml": "sha256:1411d7df7d99b7e621a1ff8283c8133cc2464be63d064e52d8ce169c6800ee9b",
+    "skill.json": "sha256:502780f19b0d74ed411fcb229c00faad6ee90720f907360a6b8351e51cb00c65"
+  },
+  "edits": [
+    {
+      "file": "SKILL.md",
+      "find": "\nEach round the user answers reshapes the tree: settled decisions push the frontier outward and unblock questions that depended on them. Recompute the frontier and ask the next round. A question whose answer depends on another question still open in this round belongs to a _later_ round, not this one.",
+      "replace": "\n## Carry every open question forward\n\nEach round must re-display **every question still open**, not just the newly unblocked ones. An earlier question the user skipped, deferred (`我来确认`), or answered only in part is still open — restate it in full, and mark it `⏸ 后补` (carried over) so the user can tell it apart from new frontier questions.\n\nNever make the user scroll back through the conversation to find what is still pending. Order each round as: carried-over questions first, then the new frontier. Keep **one continuous numbering across the whole session** — never renumber, never restart at Q1 — so the user can answer by number in any order, out of order, or in one batch. Start the round with a one-line tally (e.g. `未决 4（Q5、Q8、Q9、Q10）+ 新增 3`), and when the list is long, group it by design-tree branch under that tally.\n\nA deferred question stays in the list every round until it is actually resolved; it is never silently dropped.\n\n## A gap the requirements never define is still a question\n\nWhen the requirement is silent on something the implementation must decide, that gap goes in the round as a numbered ❓ with options (a/b/c) and a recommendation — the same shape as every other question. Never write it up as \"these three gaps I'll fill as follows\" plus a settled list, and never mark your fill-in with a warning emoji: a gap stated as a decision reads as settled, so the user has to reverse it instead of choosing. Related: when a screenshot's control could be a tab, a button, or a segment, ask which — do not infer a third state that does not exist.\n\nEach round the user answers reshapes the tree: settled decisions push the frontier outward and unblock questions that depended on them. Recompute the frontier and ask the next round. A question whose answer depends on another question still open in this round belongs to a _later_ round, not this one."
+    },
+    {
+      "file": "SKILL.md",
+      "find": "Finding _facts_ is your job, never the user's. When a frontier question needs a fact from the environment (filesystem, tools, etc.), dispatch a sub-agent with a fresh context window to find it; don't ask the user for anything you could look up yourself. Don't block on it: a running exploration is an unsettled prerequisite, so only the questions downstream of it wait for the sub-agent to report; ask the rest of the frontier now. The _decisions_ are the user's: put each to them and wait.",
+      "replace": "Finding _facts_ is your job, never the user's. When a frontier question needs a fact from the environment (filesystem, tools, etc.), dispatch a sub-agent to find it; don't ask the user for anything you could look up yourself. Don't block on it: a running exploration is an unsettled prerequisite, so only the questions downstream of it wait for the sub-agent to report; ask the rest of the frontier now. The _decisions_ are the user's: put each to them and wait."
+    }
+  ],
+  "for": "vendor/matt-pocock/grilling",
+  "only_on": [
+    "codebuddy-global"
+  ],
+  "reason": "每轮重述全部未决问题、全局连续编号；需求未定义处也作为编号问题提出"
+}
