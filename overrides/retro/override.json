@@ -1,0 +1,19 @@
+{
+  "based_on": {
+    "SKILL.md": "sha256:33fbc28568e3146f20fd908b12998bc0ab30aa4f4c87288199a40793efa94696",
+    "agents/openai.yaml": "sha256:cb6fb9d7e6b4be5975f41f6def1dd00a1255bad5d9b02696b124c924a8b8745c",
+    "skill.json": "sha256:502780f19b0d74ed411fcb229c00faad6ee90720f907360a6b8351e51cb00c65"
+  },
+  "edits": [
+    {
+      "file": "SKILL.md",
+      "find": "\n3. Look for candidates for improvement in these categories.",
+      "replace": "\n   Session logs are large JSONL files whose record shape differs from what you'd guess (assistant text sits under `type: output_text`, not `text`; tool calls are `function_call` rows with the real tool nested inside a `code` string). Do not hand-write `json -c` parsers: check for `.scratch/tools/session_dump.py` first — `python .scratch/tools/session_dump.py list` / `<session-id> --no-tools` prints the whole timeline. Write a parser only if that script is absent, and leave it in the repo for the next run.\n\n3. Look for candidates for improvement in these categories."
+    }
+  ],
+  "for": "vendor/matt-pocock/retro",
+  "only_on": [
+    "codebuddy-global"
+  ],
+  "reason": "会话日志用 .scratch/tools/session_dump.py 解析，别手写 JSONL 解析器"
+}
