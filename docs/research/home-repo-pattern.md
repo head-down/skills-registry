@@ -10,6 +10,7 @@
 2. **不存在「消解」。** 即使完全采用 Home Repo，上游坐标（lock/check/upgrade/hold）与定制生命周期（override 重放 / fork / collect）、快照恢复、状态盘点仍然成立。注意：钉 commit 本身 submodule 也能做，差别在升级与本地改动共存的那套流程；共享仓越长期，这套流程越值钱。
 3. **确实存在「稀释」，但只稀释项目作用域那一半，而且量级是变量。** 站点按会话的 cwd 选择，所以「在 home 启动」与「在项目启动」可以按任务混用：跨仓规划走 home，单仓深耕仍回项目仓。只有长期 home-first，项目站点才会退到近乎不激活；这时 `projects/` scope、`.skills.json requires`、项目内的 shadowed / orphan 判定、项目覆盖层才失去日常场景。上界是 3 个项目、6 个技能（5 个 `scope=project` + 1 个 `scope=fork` 且 `project_only`），实际损失取决于会话怎么分配。
 4. **需要适配，但不需要改造架构。** 现在该做的是三件零代码或低成本的事：定位说明、导航模板、项目技能的归属复核。真正需要动代码的只有「home 站点」与「多人/多 harness」，两者都建议等真实需求，不预先做。
+5. **两个锚点已定。** 单机阶段 home 就是 registry 本身，导航实例进 gitignore 的 `AGENTS.local.md`；上收 `public/` 是「机器强制 → prose 约定」的交换，带回退触发器。详见第 5 节。
 
 ## 1. Home Repo 是什么（一手定义）
 
@@ -81,23 +82,43 @@
 
 还要区分「能力权重变化」与「模式冲突」：副本收敛成一个后，遮蔽、回收、多站点分发的价值确实下降，但这是本仓内部权重变化，不是与 Home Repo 的冲突，不能拿来当冲突论据。
 
-## 5. 适配建议（按杠杆排序）
+## 5. 决策与适配建议
+
+### 先定锚点：单机阶段的 home 就是 registry 本身
+
+Matt 的 setup prompt 把「新仓还是既有仓」列为 Step 1 必须回答的问题。本报告不能只分析模式而不落这个锚。
+
+**决定：不新建仓，registry 直接当 home。** 零新仓、零额外 clone；本仓已经是 agent 的常驻工作目录，CODEBUDDY.md 也已承载本仓的构建与测试命令，正好对上「home 放跨仓共享材料与 tooling，子仓各自留自己的命令」的分工。技能仍由全局站点供给，home 只加导航与共享文档。
+
+**导航放哪：`AGENTS.local.md`（gitignore）+ `CODEBUDDY.md` 一行指针。** 具体路径只进 `AGENTS.local.md`，不进版本库；`CODEBUDDY.md` 只写「跨仓导航见 AGENTS.local.md，不存在则跳过」，因此不需要单机豁免，也不会在将来团队共享时把某人的路径带上去。等真有团队共享，再把稳定部分上收为 `AGENTS.md`。
+
+这条决定同时给另外两件事锚点：导航模板放 `docs/agents/home-repo.md`，实例值写进 `AGENTS.local.md`；项目侧 6 个技能暂不迁移——混合用法是默认，项目站点仍是它们的正确落点。
 
 ### 现在做（零代码或极低成本）
 
-1. **把关系写进定位。** 在 README / DESIGN 加一节：Home Repo 是启动与导航层，本仓是技能供给与治理层；home 模式 = 全局站点 + 主仓 AGENTS.md 指针，单仓深耕仍回项目仓启动，两者按任务混用；本仓可作为 home 指向的 tooling，导航层仍保持零工具。避免以后把两者当竞品反复讨论。
-2. **提供导航模板，不硬编码路径。** 新增 `docs/agents/home-repo.md`，给一段可复制的 `## Other Repos` 示例与放置规则（每仓一行：名称、是什么、本机路径、缺失时从哪 clone；超过约 20 仓按业务域分文件）。路径属于本机事实，留在各人的主仓，不进中心仓。
+1. **把关系写进定位。** 在 README / DESIGN 加一节：Home Repo 是启动与导航层，本仓是技能供给与治理层；home 模式 = 全局站点 + 主仓导航（`AGENTS.local.md`，`CODEBUDDY.md` 一行指针），单仓深耕仍回项目仓启动，两者按任务混用；本仓可作为 home 指向的 tooling，导航层仍保持零工具。避免以后把两者当竞品反复讨论。
+2. **提供导航模板，不硬编码路径。** 新增 `docs/agents/home-repo.md`，给一段可复制的 `## Other Repos` 示例与放置规则（每仓一行：名称、是什么、本机路径、缺失时从哪 clone；超过约 20 仓按业务域分文件）。路径属于本机事实，只写进 `AGENTS.local.md`（gitignore），不进版本库。
 3. **复核 6 个项目侧技能的归属。** 按 docs/customization-paths.md 的拆分判据过一遍：跨项目成立的判据上收 `public/`，只留环境事实在项目侧。若确认长期 home-first，这些技能应上收为「全局可用 + 文档里声明适用项目」；若采用混合用法，则保留在项目站点即可，不必为了概念一致搬迁。
+
+### 若上收 public/：代价与回退触发器
+
+`requires` / `project_only` 是机器强制的加载边界；「全局可用 + 文档声明适用项目」只是 prose 约定。上收等于用强制换约定：6 个技能进入全局命名空间，适用性判断从部署期（sync 决定投不投）挪到阅读期（agent 读 description 自己判断）。n=6 时噪声可控，值得做，但要把回退写清：
+
+- 项目侧技能到两位数，或全局描述里「仅用于某项目」的限定语明显增多；
+- 出现一次误触发——在 A 项目调用了只该给 B 项目的技能，或 agent 在错误项目里读了项目专属文档；
+- home-first 会话占比明显上升，项目站点实际闲置。
+
+任一条命中，就重评两个选项：home 站点（把技能物化进 home，按站点套用）或按项目条件加载。命中之前不预先造机制。
 
 ### 观察，先不做
 
-4. **home 站点类型**（把全局技能物化进 `<home>/.codebuddy/skills`）。它与「中心仓是唯一真相源、技能不复制」的铁律冲突；只要 CodeBuddy 仍加载全局目录，全局站点已经覆盖这个需求。除非将来要「技能随主仓一起 clone 即可用、不依赖本机全局配置」，再评估。
+4. **home 站点类型**（把全局技能物化进 `<home>/.codebuddy/skills`）。推迟的理由是 YAGNI，不是违律：投射本来就是受控复制，原文 FAQ 也给出「把仓 clone 进 home 再 gitignore」的变体，物化后用 gitignore 排除与单一真相源并不冲突。真正的理由是：只要 CodeBuddy 仍加载全局目录，全局站点已经覆盖这个需求。等出现「技能要随主仓 clone 即可用、不依赖本机全局配置」的真实需求再评估。
 5. **多人 / 多 harness。** 这是 Home Repo 真正的增量场景，也是本仓 DESIGN 明确排除的范围。等出现团队共享主仓的真实需求再立项，不要为了概念对齐预先改数据模型。
 
 ### 不做
 
 6. **不要因为 Home Repo 删掉项目站点。** 它的存续价值不在存量技能数，而在混合用法的那条腿：跨仓规划从 home 起、单仓深耕回项目仓起时，项目站点是唯一能按仓收窄技能集与知识面的机制。删了会把「项目专属」逼回全局，制造新的噪声。保持可用、不再加码即可。
-7. **不要在 registry 里做仓库发现/指针自动生成。** 那是 agent 侧的文件系统与 git 操作（原文也是让 agent 自己盘点），不是资产库的职责；做了会把本机路径写进共享仓。
+7. **不要在 registry 里做仓库发现/指针自动生成。** 那是 agent 侧的文件系统与 git 操作（原文也是让 agent 自己盘点），不是资产库的职责；做了会让资产库承担本机发现，并把路径写进版本库。
 
 ## 6. 一句话回答
 
@@ -108,6 +129,6 @@ Home Repo 不消灭这个项目，它只是把「技能放哪、从哪启动」�
 - Matt Pocock, *The Home Repo Pattern*（更新于 2026-11-12）— https://www.aihero.dev/the-home-repo-pattern
 - AI Coding Dictionary, *Home Repo* — https://www.aihero.dev/ai-coding-dictionary/home-repo
 - 推文存档（2026-11-10）— https://archive.codenewsletter.ai/2120260969750540327
-- 原文 FAQ 原句：`No. Pointers in AGENTS.md and the tools you already have are enough to start. Later, the Home Repo is a good place for tooling, such as a CLI that connects the agent to external services, with the environment variables it needs kept in the same repo.`；`Should I use git submodules? You can. At 5-10 repos a submodules-style setup is fine. Plain pointers do the same job without submodules.`（commit 级钉版是 git submodule 的语义，不是原文的话）
+- 原文 FAQ 原句：`No. Pointers in AGENTS.md and the tools you already have are enough to start. Later, the Home Repo is a good place for tooling, such as a CLI that connects the agent to external services, with the environment variables it needs kept in the same repo.`；`Should I use git submodules? You can. At 5-10 repos a submodules-style setup is fine. Plain pointers do the same job without submodules.`；`Some setups clone the repos inside the Home Repo and gitignore them instead.`（commit 级钉版是 git submodule 的语义，不是原文的话）
 - 本仓事实：README「四条铁律」；docs/contracts/sync.md「项目站点（T06 定稿）」；src/lib/deploy.ts 的 runProjectSync（项目站点只投项目自有技能与 mode: project 引用）；lock.json（matt-pocock v1.3.2，27 个技能）；各 `skill.json` 的 scope/targets 汇总。
 - 相关前作：docs/research/skill-management-landscape.md（生态盘点，未覆盖 Home Repo 这一层）。
